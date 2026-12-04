@@ -64,11 +64,31 @@ const PNG_METADATA_CHUNKS = new Set(['tEXt', 'zTXt', 'iTXt', 'eXIf', 'tIME']);
 
 /**
  * Inline Markdown spans that must not be touched by emphasis processing, in one
- * left-to-right pattern: `code`, [text](url) links, raw HTML tags and bare URLs.
+ * left-to-right pattern: `code`, [^name] footnote references, [text](url) links,
+ * raw HTML tags and bare URLs.
  * @type {RegExp}
  */
 const INLINE_TOKENS =
-  /`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)|<\/?[a-zA-Z][^>]*>|(?<![\w/"'=])(https?:\/\/[^\s<>"()]*[^\s<>"().,;:!?'])/g;
+  /`([^`]+)`|\[\^([\w-]+)\]|\[([^\]]+)\]\(([^)]+)\)|<\/?[a-zA-Z][^>]*>|(?<![\w/"'=])(https?:\/\/[^\s<>"()]*[^\s<>"().,;:!?'])/g;
+
+/**
+ * A footnote definition on a line of its own: `[^name]: text`. The name is made
+ * of letters, digits, `_` and `-`, the same as in a reference.
+ * @type {RegExp}
+ */
+const FOOTNOTE_DEFINITION = /^\[\^([\w-]+)\]:\s*(.*)$/;
+
+/**
+ * @typedef {Object} Footnote
+ * @property {number} number - Shown number: the position of the first reference among all footnotes.
+ * @property {number} references - How many references to the footnote have been rendered so far.
+ */
+
+/**
+ * @typedef {Object} Footnotes
+ * @property {Map<string, string>} definitions - Markdown text of each definition, by name.
+ * @property {Map<string, Footnote>} referenced - The footnotes referenced so far, by name, in order of first reference.
+ */
 
 /**
  * @typedef {Object} Logger
@@ -707,14 +727,124 @@ function emphasis(text) {
 }
 
 /**
- * Convert inline Markdown to HTML: code spans, links, bare URLs and emphasis.
- * Raw HTML tags are passed through untouched.
+ * Footnotes of one page, before any reference is rendered.
+ *
+ * @param {Map<string, string>} definitions - Markdown text of each definition, by name.
+ * @returns {Footnotes} The footnotes, none referenced yet.
+ */
+function createFootnotes(definitions) {
+  return { definitions: definitions, referenced: new Map() };
+}
+
+/**
+ * Footnotes of a text that cannot hold definitions (a home page paragraph, a
+ * section introduction, an image caption): references in it stay as written.
+ *
+ * @returns {Footnotes} Footnotes without definitions.
+ */
+function noFootnotes() {
+  return createFootnotes(new Map());
+}
+
+/**
+ * Collect the footnote definitions of an article. When a name is defined
+ * twice, the first definition counts.
+ *
+ * @param {Array<string>} lines - Lines of the article body.
+ * @returns {Map<string, string>} Markdown text of each definition, by name.
+ */
+function collectFootnoteDefinitions(lines) {
+  const definitions = new Map();
+  for (const line of lines) {
+    const definition = line.trim().match(FOOTNOTE_DEFINITION);
+    if (definition !== null && !definitions.has(definition[1])) {
+      definitions.set(definition[1], definition[2]);
+    }
+  }
+  return definitions;
+}
+
+/**
+ * The `id` of one reference to a footnote: `fnref-<name>` for the first,
+ * `fnref-<name>.2`, `fnref-<name>.3` … for repeated ones. The dot cannot occur
+ * in a name, so the ids of different footnotes never collide.
+ *
+ * @param {string} name - Footnote name.
+ * @param {number} occurrence - 1 for the first reference, 2 for the second, and so on.
+ * @returns {string} The id.
+ */
+function footnoteReferenceId(name, occurrence) {
+  if (occurrence === 1) {
+    return 'fnref-' + name;
+  }
+  return 'fnref-' + name + '.' + String(occurrence);
+}
+
+/**
+ * Render a reference to a defined footnote as a superscript link to its
+ * definition. The first reference to a footnote gives it the next number.
+ *
+ * @param {Footnotes} footnotes - Footnotes of the page; the reference is recorded here.
+ * @param {string} name - Name of a defined footnote.
+ * @returns {string} HTML.
+ */
+function referenceFootnote(footnotes, name) {
+  let footnote = footnotes.referenced.get(name);
+  if (footnote === undefined) {
+    footnote = { number: footnotes.referenced.size + 1, references: 0 };
+    footnotes.referenced.set(name, footnote);
+  }
+  footnote.references += 1;
+  return '<sup><a href="#fn-' + name + '" id="' + footnoteReferenceId(name, footnote.references) +
+    '" class="footnote-ref">' + String(footnote.number) + '</a></sup>';
+}
+
+/**
+ * Render the footnotes section: one list item per referenced footnote, in
+ * order of first reference, each with a back link to every reference. Empty
+ * when nothing was referenced, so pages without footnotes are unchanged.
+ *
+ * @param {Footnotes} footnotes - Footnotes of the page, after the body was rendered.
+ * @param {function(string): string} linkHref - Resolves link targets inside the definitions.
+ * @returns {string} HTML, or an empty string.
+ */
+function renderFootnotes(footnotes, linkHref) {
+  // A definition may reference another footnote. A Map iterator also visits
+  // entries added while it runs, so such footnotes are rendered too; the back
+  // links are built afterwards, when every reference has been counted.
+  const texts = new Map();
+  for (const name of footnotes.referenced.keys()) {
+    texts.set(name, inline(footnotes.definitions.get(name), linkHref, footnotes));
+  }
+  if (texts.size === 0) {
+    return '';
+  }
+  const items = [];
+  for (const name of texts.keys()) {
+    const backLinks = [];
+    for (let occurrence = 1; occurrence <= footnotes.referenced.get(name).references; occurrence += 1) {
+      let label = '&#8617;&#65038;';
+      if (occurrence > 1) {
+        label += '<sup>' + String(occurrence) + '</sup>';
+      }
+      backLinks.push('<a href="#' + footnoteReferenceId(name, occurrence) + '" class="footnote-backref" role="doc-backlink">' + label + '</a>');
+    }
+    items.push('<li id="fn-' + name + '">' + texts.get(name) + ' ' + backLinks.join(' ') + '</li>');
+  }
+  return '<section class="footnotes" role="doc-endnotes">\n<hr>\n<ol>\n' + items.join('\n') + '\n</ol>\n</section>';
+}
+
+/**
+ * Convert inline Markdown to HTML: code spans, footnote references, links,
+ * bare URLs and emphasis. Raw HTML tags are passed through untouched. A
+ * reference to a footnote without definition stays as written.
  *
  * @param {string} text - One line or paragraph of Markdown.
  * @param {function(string): string} linkHref - Resolves the target of a `[text](target)` link.
+ * @param {Footnotes} footnotes - Footnotes of the page; references are recorded here.
  * @returns {string} HTML.
  */
-function inline(text, linkHref) {
+function inline(text, linkHref, footnotes) {
   const stash = new Map();
 
   /**
@@ -722,15 +852,20 @@ function inline(text, linkHref) {
    *
    * @param {string} match - The whole match.
    * @param {(string|undefined)} code - Contents of a code span.
+   * @param {(string|undefined)} footnoteName - Name in a footnote reference.
    * @param {(string|undefined)} linkText - Text of a Markdown link.
    * @param {(string|undefined)} href - Target of a Markdown link.
    * @param {(string|undefined)} url - A bare URL.
    * @returns {string} Placeholder `\u0000<index>\u0000`.
    */
-  function protect(match, code, linkText, href, url) {
+  function protect(match, code, footnoteName, linkText, href, url) {
     let html = match;
     if (code !== undefined) {
       html = '<code>' + escapeHtml(code) + '</code>';
+    } else if (footnoteName !== undefined) {
+      if (footnotes.definitions.has(footnoteName)) {
+        html = referenceFootnote(footnotes, footnoteName);
+      }
     } else if (linkText !== undefined) {
       html = '<a href="' + linkHref(href.trim()) + '">' + emphasis(linkText) + '</a>';
     } else if (url !== undefined) {
@@ -790,7 +925,7 @@ function renderImage(alt, source, outputDir, articleImagesDir, linkHref) {
   }
   let html = '<p><img src="' + src + '" alt="' + escapeQuotes(alt) + '" class="article-inline-image"></p>';
   if (alt !== '') {
-    html += '\n<p class="article-explanation">' + inline(alt, linkHref) + '</p>';
+    html += '\n<p class="article-explanation">' + inline(alt, linkHref, noFootnotes()) + '</p>';
   }
   return html;
 }
@@ -809,7 +944,9 @@ function markdownToHtml(markdown, outputDir, articleRelativePath) {
 
 /**
  * Convert an article body from Markdown to HTML. Every non-empty line is a
- * block: a heading, a list item, an image or a paragraph.
+ * block: a heading, a list item, an image or a paragraph. Footnote
+ * definitions are taken out of the text and rendered as a footnotes section
+ * at the end.
  *
  * @param {string} markdown - Article body.
  * @param {string} outputDir - Directory of the page in the build directory.
@@ -831,11 +968,17 @@ function renderMarkdown(markdown, outputDir, articleDir) {
     return href;
   }
 
+  const lines = normalizeNewlines(markdown).split('\n');
+  const footnotes = createFootnotes(collectFootnoteDefinitions(lines));
   const state = { html: [], openList: '' };
-  for (const line of normalizeNewlines(markdown).split('\n')) {
+  for (const line of lines) {
     const trimmed = line.trim();
     if (trimmed === '') {
       closeList(state);
+      continue;
+    }
+
+    if (FOOTNOTE_DEFINITION.test(trimmed)) {
       continue;
     }
 
@@ -843,7 +986,7 @@ function renderMarkdown(markdown, outputDir, articleDir) {
     if (heading !== null) {
       closeList(state);
       const level = String(heading[1].length);
-      state.html.push('<h' + level + '>' + inline(heading[2], linkHref) + '</h' + level + '>');
+      state.html.push('<h' + level + '>' + inline(heading[2], linkHref, footnotes) + '</h' + level + '>');
       continue;
     }
 
@@ -861,7 +1004,7 @@ function renderMarkdown(markdown, outputDir, articleDir) {
         state.html.push('<' + listType + '>');
         state.openList = listType;
       }
-      state.html.push('<li>' + inline(item[1], linkHref) + '</li>');
+      state.html.push('<li>' + inline(item[1], linkHref, footnotes) + '</li>');
       continue;
     }
 
@@ -873,9 +1016,13 @@ function renderMarkdown(markdown, outputDir, articleDir) {
       continue;
     }
 
-    state.html.push('<p>' + inline(trimmed, linkHref) + '</p>');
+    state.html.push('<p>' + inline(trimmed, linkHref, footnotes) + '</p>');
   }
   closeList(state);
+  const footnotesSection = renderFootnotes(footnotes, linkHref);
+  if (footnotesSection !== '') {
+    state.html.push(footnotesSection);
+  }
   return state.html.join('\n');
 }
 
@@ -1343,7 +1490,7 @@ function fillHomeArticle(html, home, indexDir, articleDir) {
   for (let number = 1; number <= 4; number += 1) {
     let text = '';
     if (number <= paragraphs.length) {
-      text = inline(paragraphs[number - 1].trim().replace(/\s*\n\s*/g, ' '), homeLink);
+      text = inline(paragraphs[number - 1].trim().replace(/\s*\n\s*/g, ' '), homeLink, noFootnotes());
     }
     result = fill(result, 'homeParagraph' + String(number), text);
   }
@@ -1706,7 +1853,7 @@ function sectionText(source) {
   for (const paragraph of match[1].split(/\n\s*\n/)) {
     const text = paragraph.trim();
     if (text !== '') {
-      paragraphs.push('<p class="section-text">' + inline(text.replace(/\s*\n\s*/g, ' '), keepHref) + '</p>');
+      paragraphs.push('<p class="section-text">' + inline(text.replace(/\s*\n\s*/g, ' '), keepHref, noFootnotes()) + '</p>');
     }
   }
   return paragraphs.join('\n');
@@ -2380,6 +2527,7 @@ module.exports = {
   checkTemplates: checkTemplates,
   closeList: closeList,
   collectArticles: collectArticles,
+  collectFootnoteDefinitions: collectFootnoteDefinitions,
   collectMultilingual: collectMultilingual,
   compareArticles: compareArticles,
   completePage: completePage,
@@ -2387,6 +2535,7 @@ module.exports = {
   compareGroups: compareGroups,
   compareSections: compareSections,
   copyDirectory: copyDirectory,
+  createFootnotes: createFootnotes,
   emphasis: emphasis,
   escapeHtml: escapeHtml,
   escapeQuotes: escapeQuotes,
@@ -2400,6 +2549,7 @@ module.exports = {
   findJpegOrientation: findJpegOrientation,
   findLeftoverPlaceholders: findLeftoverPlaceholders,
   findMetadataStripper: findMetadataStripper,
+  footnoteReferenceId: footnoteReferenceId,
   finishMultilingualPage: finishMultilingualPage,
   finishPage: finishPage,
   generateCategoriesHtml: generateCategoriesHtml,
@@ -2424,6 +2574,7 @@ module.exports = {
   markdownToHtml: markdownToHtml,
   multilingualTableOfContents: multilingualTableOfContents,
   normalizeNewlines: normalizeNewlines,
+  noFootnotes: noFootnotes,
   notFoundPage: notFoundPage,
   orderValue: orderValue,
   parseArticleSource: parseArticleSource,
@@ -2439,8 +2590,10 @@ module.exports = {
   readJpegLayout: readJpegLayout,
   readUInt16: readUInt16,
   readUInt32: readUInt32,
+  referenceFootnote: referenceFootnote,
   relativeUrl: relativeUrl,
   renderArticle: renderArticle,
+  renderFootnotes: renderFootnotes,
   renderImage: renderImage,
   renderIndex: renderIndex,
   renderMarkdown: renderMarkdown,
