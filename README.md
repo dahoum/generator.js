@@ -74,6 +74,33 @@ Supported: `#`–`######` headings, `-`/`*` and `1.` lists, `_em_`/`*em*`,
 resolved), bare `https://` URLs, `![caption](images/…)` on its own line, and
 inline HTML. Every non-empty line is its own paragraph.
 
+### Footnotes
+
+Footnotes follow GitHub's syntax: a reference `[^name]` in the text, and a
+definition `[^name]: text` on a line of its own, anywhere in the article
+(usually at the end). Names are made of letters, digits, `_` and `-`.
+
+```
+Brooks counted these lines.[^brooks]
+
+[^brooks]: Frederick P. Brooks Jr., *The Mythical Man-Month*, 1975.
+```
+
+- Each reference becomes a superscript link,
+  `<sup><a href="#fn-brooks" id="fnref-brooks" class="footnote-ref">1</a></sup>`.
+  Footnotes are numbered in the order of their first reference; repeated
+  references keep the number and get the ids `fnref-brooks.2`, `fnref-brooks.3` …
+- The definitions are collected at the end of the article, in the same order:
+  `<section class="footnotes" role="doc-endnotes">`, an `<hr>` and an `<ol>` of
+  `<li id="fn-brooks">`, each with a back link (`class="footnote-backref"`, an
+  arrow ↩) to every reference. There is no visible heading, so no text is needed per language.
+- A definition is one line and may contain inline Markdown (links, emphasis,
+  code) and references to other footnotes. When a name is defined twice, the first definition counts.
+- A reference without definition stays as written; a definition without
+  reference is left out. An article without references has no footnotes section.
+- Footnotes work in the article body only: home page paragraphs and section
+  introductions leave the syntax as text, and image captions cannot contain `]`.
+
 ## Multilingual sites
 
 Pass two or more `languages` to switch to the multilingual layout. The first

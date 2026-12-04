@@ -51,7 +51,7 @@ test('emphasis handles _em_, __strong__, *em* and **strong** at word boundaries'
  * @returns {void}
  */
 function codeSpans() {
-  assert.strictEqual(generator.inline('use `a_b <c> & d`', markLink), 'use <code>a_b &lt;c&gt; &amp; d</code>');
+  assert.strictEqual(generator.inline('use `a_b <c> & d`', markLink, generator.noFootnotes()), 'use <code>a_b &lt;c&gt; &amp; d</code>');
 }
 test('inline escapes and protects code spans', codeSpans);
 
@@ -62,7 +62,7 @@ test('inline escapes and protects code spans', codeSpans);
  */
 function markdownLinks() {
   assert.strictEqual(
-    generator.inline('see [the _doc_]( a_b.pdf ) now', markLink),
+    generator.inline('see [the _doc_]( a_b.pdf ) now', markLink, generator.noFootnotes()),
     'see <a href="resolved:a_b.pdf">the <em>doc</em></a> now'
   );
 }
@@ -75,11 +75,11 @@ test('inline resolves Markdown links', markdownLinks);
  */
 function bareUrls() {
   assert.strictEqual(
-    generator.inline('[1] (https://example.com/a_b?c=1&d=2), more.', markLink),
+    generator.inline('[1] (https://example.com/a_b?c=1&d=2), more.', markLink, generator.noFootnotes()),
     '[1] (<a href="https://example.com/a_b?c=1&d=2">https://example.com/a_b?c=1&d=2</a>), more.'
   );
   assert.strictEqual(
-    generator.inline('Go to http://x.org/y_z.', markLink),
+    generator.inline('Go to http://x.org/y_z.', markLink, generator.noFootnotes()),
     'Go to <a href="http://x.org/y_z">http://x.org/y_z</a>.'
   );
 }
@@ -93,7 +93,7 @@ test('inline links bare URLs without swallowing punctuation', bareUrls);
  */
 function rawHtml() {
   assert.strictEqual(
-    generator.inline('<a href="https://x.org/a_b_c">x</a> and _y_', markLink),
+    generator.inline('<a href="https://x.org/a_b_c">x</a> and _y_', markLink, generator.noFootnotes()),
     '<a href="https://x.org/a_b_c">x</a> and <em>y</em>'
   );
 }
@@ -106,7 +106,7 @@ test('inline passes raw HTML through', rawHtml);
  */
 function manyProtectedSpans() {
   assert.strictEqual(
-    generator.inline('`a` `b` `c` [d](e) `f` `g` `h` `i` `j` `k` `l`', markLink),
+    generator.inline('`a` `b` `c` [d](e) `f` `g` `h` `i` `j` `k` `l`', markLink, generator.noFootnotes()),
     '<code>a</code> <code>b</code> <code>c</code> <a href="resolved:e">d</a> <code>f</code> <code>g</code> <code>h</code> ' +
       '<code>i</code> <code>j</code> <code>k</code> <code>l</code>'
   );
