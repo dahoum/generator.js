@@ -191,9 +191,9 @@ const HEAD_START = /<head(?:\s[^>]*)?>/i;
 
 /**
  * @typedef {Object} Logger
- * @property {function(string): void} log - Informational messages.
- * @property {function(string): void} warn - Warnings; the build continues.
- * @property {function(string): void} error - Errors reported by the command line interface.
+ * @property {(message: string) => void} log - Informational messages.
+ * @property {(message: string) => void} warn - Warnings; the build continues.
+ * @property {(message: string) => void} error - Errors reported by the command line interface.
  */
 
 /**
@@ -240,6 +240,8 @@ const HEAD_START = /<head(?:\s[^>]*)?>/i;
  * @property {boolean} toc - Whether the article is listed in the table of contents.
  * @property {string} body - Markdown body.
  * @property {string} filePath - Path of the Markdown file.
+ * @property {boolean} [home] - Multilingual sites: whether the article is the home article of its language (`home: true`).
+ * @property {string} [slug] - Multilingual sites: the address part of the page, from the file name (`de-das-netz.md`).
  */
 
 /**
@@ -386,6 +388,21 @@ const HEAD_START = /<head(?:\s[^>]*)?>/i;
  * @property {string} family - Family name of the recipient.
  * @property {string} mail - Mail address of the recipient.
  * @property {string} link - The personal link: the address of the page, `#key=` and the key in base64url.
+ */
+
+/**
+ * @typedef {Object} RecipientFields
+ * @property {string} name - First name of the recipient.
+ * @property {string} family - Family name of the recipient.
+ * @property {string} mail - Mail address of the recipient.
+ */
+
+/**
+ * The window of a page in the browser, with the globals of the page, such as
+ * `Date`, `URL`, `Blob` and `TextDecoder`. The loader takes them from the
+ * window, so that the tests can run the loader in a simulated browser.
+ *
+ * @typedef {Window & typeof globalThis} Browser
  */
 
 // ---------------------------------------------------------------------------
@@ -826,7 +843,7 @@ function getImageDimensions(filePath) {
  * The metadata stripper for a file, chosen by its extension.
  *
  * @param {string} fileName - File name.
- * @returns {(function(Buffer): Buffer|null)} The stripper, or null for files that are copied unchanged.
+ * @returns {(((data: Buffer) => Buffer)|null)} The stripper, or null for files that are copied unchanged.
  */
 function findMetadataStripper(fileName) {
   const extension = path.extname(fileName).toLowerCase();
@@ -973,7 +990,7 @@ function referenceFootnote(footnotes, name) {
  * when nothing was referenced, so pages without footnotes are unchanged.
  *
  * @param {Footnotes} footnotes - Footnotes of the page, after the body was rendered.
- * @param {function(string): string} linkHref - Resolves link targets inside the definitions.
+ * @param {(target: string) => string} linkHref - Resolves link targets inside the definitions.
  * @returns {string} HTML, or an empty string.
  */
 function renderFootnotes(footnotes, linkHref) {
@@ -1008,7 +1025,7 @@ function renderFootnotes(footnotes, linkHref) {
  * reference to a footnote without definition stays as written.
  *
  * @param {string} text - One line or paragraph of Markdown.
- * @param {function(string): string} linkHref - Resolves the target of a `[text](target)` link.
+ * @param {(target: string) => string} linkHref - Resolves the target of a `[text](target)` link.
  * @param {Footnotes} footnotes - Footnotes of the page; references are recorded here.
  * @returns {string} HTML.
  */
@@ -1079,7 +1096,7 @@ function closeList(state) {
  * @param {string} source - Image path or URL.
  * @param {string} outputDir - Directory of the page.
  * @param {string} articleImagesDir - The article's `images` folder in the build directory.
- * @param {function(string): string} linkHref - Link resolver for the caption.
+ * @param {(target: string) => string} linkHref - Link resolver for the caption.
  * @returns {string} HTML.
  */
 function renderImage(alt, source, outputDir, articleImagesDir, linkHref) {
@@ -2020,7 +2037,7 @@ function buildSite(settings) {
  * @typedef {Object} MultilingualPlan
  * @property {Array<SitePage>} pages - Article pages to write.
  * @property {Map<string, Map<string, string>>} files - Page file per article id and language code.
- * @property {Map<string, Article>} homes - Home article per language code.
+ * @property {Map<string, {article: Article, group: ArticleGroup}>} homes - Home article per language code, with its group.
  * @property {Array<{file: string, reason: string}>} skipped - Translations that cannot be published.
  */
 
@@ -3005,6 +3022,7 @@ function assertSettingsForSecret(settings) {
     ': the build stops, so that an encrypted site is never published unencrypted. Restore ' + SITE_SETTINGS_FILE +
     ', or build without ' + SECRET_VARIABLE + '.';
   settings.logger.error(alarmText(message, settings.terminal));
+  /** @type {Error & {printed?: boolean}} */
   const error = new Error(message);
   error.printed = true;
   throw error;
@@ -3056,7 +3074,7 @@ function encryptData(key, data) {
  * recipient, for the public page at the top of the site, where it is shown.
  *
  * @param {string} template - The recipient template, such as welcome.html.
- * @param {Recipient} recipient - The recipient.
+ * @param {RecipientFields} recipient - The recipient; for the check of the template, the names of the fields.
  * @param {string} lang - The language of the site, for `{{lang}}`.
  * @returns {string} The page: `{{name}}`, `{{family}}` and `{{mail}}` filled, escaped for HTML; `{{root}}` empty.
  */
@@ -3116,9 +3134,9 @@ function characterCode(character) {
 /**
  * The bytes of a text in base64url, the alphabet of the key in a link. Runs in the browser.
  *
- * @param {Window} browser - The window of the page.
+ * @param {Browser} browser - The window of the page.
  * @param {string} text - Base64url text, without padding.
- * @returns {Uint8Array} The bytes.
+ * @returns {Uint8Array<ArrayBuffer>} The bytes.
  * @throws {Error} When the text is not base64url.
  */
 function decodeBase64Url(browser, text) {
@@ -3128,7 +3146,7 @@ function decodeBase64Url(browser, text) {
 /**
  * A few bytes as base64url text without padding. Runs in the browser.
  *
- * @param {Window} browser - The window of the page.
+ * @param {Browser} browser - The window of the page.
  * @param {Uint8Array} bytes - The bytes; they are passed as the arguments of one call, so only a few.
  * @returns {string} The text.
  */
@@ -3143,7 +3161,7 @@ function encodeBase64Url(browser, bytes) {
  * links between the pages work, also in a new tab and on a later visit, for
  * 30 days. Opening the link again starts the 30 days again. Runs in the browser.
  *
- * @param {Window} browser - The window of the page.
+ * @param {Browser} browser - The window of the page.
  * @returns {string} The key in base64url, or an empty string when the link holds none.
  */
 function keyFromLink(browser) {
@@ -3167,7 +3185,7 @@ function keyFromLink(browser) {
  * forgotten: it is removed, and the visitor sees the public page, as without a
  * key. Runs in the browser.
  *
- * @param {Window} browser - The window of the page.
+ * @param {Browser} browser - The window of the page.
  * @returns {string} The key in base64url, or an empty string when none is kept.
  */
 function keptKey(browser) {
@@ -3186,10 +3204,10 @@ function keptKey(browser) {
 /**
  * Decrypt data made by encryptData. Runs in the browser.
  *
- * @param {Window} browser - The window of the page.
+ * @param {Browser} browser - The window of the page.
  * @param {CryptoKey} key - The AES-GCM key.
- * @param {Uint8Array} data - The 12-byte nonce, the ciphertext and the 16-byte tag.
- * @returns {Promise<Uint8Array>} The plain data; rejected when the key does not fit or the data was changed.
+ * @param {Uint8Array<ArrayBuffer>} data - The 12-byte nonce, the ciphertext and the 16-byte tag.
+ * @returns {Promise<Uint8Array<ArrayBuffer>>} The plain data; rejected when the key does not fit or the data was changed.
  */
 async function decryptData(browser, key, data) {
   const plain = await browser.crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.subarray(0, 12) }, key, data.subarray(12));
@@ -3200,7 +3218,7 @@ async function decryptData(browser, key, data) {
  * Open the envelope of the visitor's key: find it by the identifier of the
  * key, and decrypt the content key in it. Runs in the browser.
  *
- * @param {Window} browser - The window of the page.
+ * @param {Browser} browser - The window of the page.
  * @param {string} keyText - The key in base64url.
  * @param {Object<string, string>} envelopes - The envelopes in base64url, by identifier.
  * @returns {Promise<{id: string, visitorKey: CryptoKey, contentKey: CryptoKey}>} The identifier of the key, the
@@ -3228,7 +3246,7 @@ async function openEnvelope(browser, keyText, envelopes) {
  * (`.html` and folders) are left to their own loader, and a file that does
  * not decrypt keeps its address. Runs in the browser.
  *
- * @param {Window} browser - The window of the page.
+ * @param {Browser} browser - The window of the page.
  * @param {CryptoKey} contentKey - The content key.
  * @param {string} reference - The value of a `src` or `href` attribute.
  * @returns {Promise<string>} The blob URL, or an empty string when the reference stays as it is.
@@ -3273,7 +3291,7 @@ function replaceReference(replacements, match, prefix, quoted) {
  * Decrypt the files the page refers to with `src` or `href`, all at the same
  * time, and point the page at the decrypted copies. Runs in the browser.
  *
- * @param {Window} browser - The window of the page.
+ * @param {Browser} browser - The window of the page.
  * @param {CryptoKey} contentKey - The content key.
  * @param {string} html - The decrypted page.
  * @returns {Promise<string>} The page, with blob URLs in place of the references to encrypted files.
@@ -3302,7 +3320,7 @@ async function decryptReferences(browser, contentKey, html) {
  * key that opens no envelope, the visible page stays. Runs in the browser:
  * every encrypted page and the public page call it with their data.
  *
- * @param {Window} browser - The window of the page.
+ * @param {Browser} browser - The window of the page.
  * @param {LoaderData} data - The envelopes, the recipient pages and the encrypted page.
  * @returns {Promise<void>} Resolves when the page is shown, or the visible page stays.
  */
@@ -3550,7 +3568,7 @@ function encryptBuild(settings, encryption) {
   if (welcomePage !== null) {
     template = fs.readFileSync(path.join(settings.templatesDir, welcomePage.name), 'utf8');
     // Checked with the names of the fields in place of the fields, so that no recipient can reach the log.
-    const fieldNames = {};
+    const fieldNames = /** @type {RecipientFields} */ ({});
     for (const field of RECIPIENT_FIELDS) {
       fieldNames[field] = field;
     }

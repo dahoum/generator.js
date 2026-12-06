@@ -162,7 +162,7 @@ function readTree(directory) {
  * Run a function with a different working directory.
  *
  * @param {string} directory - Working directory to use.
- * @param {function(): *} action - Code to run.
+ * @param {() => any} action - Code to run.
  * @returns {*} What the action returns.
  */
 function inDirectory(directory, action) {
@@ -414,6 +414,7 @@ function readingEncryption() {
     'generator.yaml says "encrypted: true", so the build needs the master secret in the environment variable ' +
     'GENERATOR_SECRET, at least 32 characters long. Make one with: ' +
     'node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'base64url\'))"';
+  /** @type {Array<[string, Object<string, string>, string]>} */
   const cases = [
     [WITHOUT_EXCEPTIONS, {}, secretMessage],
     [WITHOUT_EXCEPTIONS, { GENERATOR_SECRET: '' }, secretMessage],
@@ -713,6 +714,7 @@ function encryptingDirectories() {
     'images/logo.svg': '<svg></svg>',
     'data.bin': Buffer.from([0, 1, 2, 255]),
   };
+  /** @type {Object<string, (string|Buffer)>} */
   const written = {};
   for (const name of Object.keys(plain)) {
     written['public/' + name] = plain[name];
@@ -872,6 +874,7 @@ test('generateSite builds plain, byte for byte, with encrypted: false', plainWhe
  * @returns {void}
  */
 function stopsBeforeTheBuild() {
+  /** @type {Array<[string, Object<string, string>, RegExp]>} */
   const cases = [
     [TECHNOLOGY_SETTINGS, {}, /GENERATOR_SECRET/],
     ['encrypted: true\nrecipients:\n  - name: A\n    family: B\n', { GENERATOR_SECRET: SECRET }, /line 3: the recipient has no valid mail address/],

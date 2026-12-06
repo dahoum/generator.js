@@ -14,8 +14,12 @@
  *   node qa/tools/mutation.js --rerun    only the survivors of the previous run
  *   node qa/tools/mutation.js --lines 100-200   only mutants on these lines
  *
- * Mutants run in a scratch directory with HOME and the working directory
- * pointing there, so a mutant that breaks a safety check cannot touch real files.
+ * Mutants run in a scratch directory with HOME, the temporary directory and the
+ * working directory pointing there, so a mutant that breaks a safety check cannot
+ * touch real files, and everything the tests leave behind goes with the scratch
+ * directory. Each test run is a process group of its own: at the timeout, and
+ * when the runner is interrupted, the whole group ends, the processes of the
+ * test files included.
  * Exit code 0 when every mutant is killed or explained, 1 otherwise.
  */
 
@@ -116,18 +120,52 @@ function unitTestFiles() {
 }
 
 /**
+ * The test runs going on, so that an interrupted runner can end them.
+ * @type {Set<childProcess.ChildProcess>}
+ */
+const RUNNING = new Set();
+
+/**
+ * End a test run and every process it started: the `node --test` process and
+ * the processes of its test files, which form a process group of their own.
+ *
+ * @param {childProcess.ChildProcess} child - The `node --test` process, leader of its group.
+ * @returns {void}
+ */
+function stopProcessGroup(child) {
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch (error) {
+    // The group has ended already.
+  }
+}
+
+/**
+ * End every test run going on, then the runner itself; for Ctrl+C and SIGTERM.
+ *
+ * @returns {void}
+ */
+function stopEverything() {
+  for (const child of RUNNING) {
+    stopProcessGroup(child);
+  }
+  process.exit(130);
+}
+
+/**
  * Run the unit tests against one version of generator.js.
  *
  * @param {string} subjectFile - The generator file to test.
- * @param {string} sandbox - Scratch directory used as working and home directory.
+ * @param {string} sandbox - Scratch directory used as working, home and temporary directory.
  * @param {Array<string>} testFiles - Test files.
+ * @param {number} timeout - Longest time in milliseconds before the run ends as a timeout.
  * @returns {Promise<string>} `passed`, `failed` or `timeout`.
  */
-function runTests(subjectFile, sandbox, testFiles) {
+function runTests(subjectFile, sandbox, testFiles, timeout) {
   /**
    * Start the test process and resolve when it ends.
    *
-   * @param {function(string): void} resolve - Receives the outcome.
+   * @param {(outcome: string) => void} resolve - Receives the outcome.
    * @returns {void}
    */
   function start(resolve) {
@@ -135,23 +173,30 @@ function runTests(subjectFile, sandbox, testFiles) {
       GENERATOR_UNDER_TEST: subjectFile,
       HOME: sandbox,
       USERPROFILE: sandbox,
+      TMPDIR: sandbox,
+      TMP: sandbox,
+      TEMP: sandbox,
     });
+    // A runner started from a test (as in qa/tools/tools.test.js) must not pass on the context of that test.
+    delete environment.NODE_TEST_CONTEXT;
     const child = childProcess.spawn(process.execPath, ['--test', '--test-reporter=dot'].concat(testFiles), {
       cwd: sandbox,
       env: environment,
       stdio: 'ignore',
+      detached: true,
     });
+    RUNNING.add(child);
     let timedOut = false;
-    const timer = setTimeout(stopChild, TIMEOUT_MILLISECONDS);
+    const timer = setTimeout(stopChild, timeout);
 
     /**
-     * Kill a test run that takes too long (for example an endless loop).
+     * End a test run that takes too long (for example an endless loop), with every process it started.
      *
      * @returns {void}
      */
     function stopChild() {
       timedOut = true;
-      child.kill('SIGKILL');
+      stopProcessGroup(child);
     }
 
     /**
@@ -162,6 +207,7 @@ function runTests(subjectFile, sandbox, testFiles) {
      */
     function finished(code) {
       clearTimeout(timer);
+      RUNNING.delete(child);
       if (timedOut) {
         resolve('timeout');
       } else if (code === 0) {
@@ -191,7 +237,7 @@ async function runMutant(source, mutant, workRoot, testFiles) {
   fs.mkdirSync(sandbox, { recursive: true });
   const subjectFile = path.join(sandbox, 'generator.js');
   fs.writeFileSync(subjectFile, mutators.applyMutant(source, mutant));
-  const outcome = await runTests(subjectFile, sandbox, testFiles);
+  const outcome = await runTests(subjectFile, sandbox, testFiles, TIMEOUT_MILLISECONDS);
   fs.rmSync(sandbox, { recursive: true, force: true });
   let status = 'killed';
   if (outcome === 'passed') {
@@ -207,7 +253,7 @@ async function runMutant(source, mutant, workRoot, testFiles) {
  *
  * @param {Array<mutators.Mutant>} mutants - Mutants to run.
  * @param {number} parallel - Number of simultaneous test runs.
- * @param {function(mutators.Mutant): Promise<MutantResult>} run - Runs one mutant.
+ * @param {(mutant: mutators.Mutant) => Promise<MutantResult>} run - Runs one mutant.
  * @returns {Promise<Array<MutantResult>>} Results in the order of `mutants`.
  */
 async function runPool(mutants, parallel, run) {
@@ -293,7 +339,7 @@ async function main(argv) {
 
   const baselineSandbox = path.join(workRoot, 'baseline');
   fs.mkdirSync(baselineSandbox);
-  const baseline = await runTests(SUBJECT, baselineSandbox, testFiles);
+  const baseline = await runTests(SUBJECT, baselineSandbox, testFiles, TIMEOUT_MILLISECONDS);
   if (baseline !== 'passed') {
     process.stdout.write('The unit tests fail without any mutation; fix them first.\n');
     return 1;
@@ -401,11 +447,14 @@ function crash(error) {
 }
 
 if (require.main === module) {
+  process.on('SIGINT', stopEverything);
+  process.on('SIGTERM', stopEverything);
   main(process.argv.slice(2)).then(exitWith, crash);
 }
 
 module.exports = {
   mutantKey: mutantKey,
+  runTests: runTests,
   parseArguments: parseArguments,
   selectMutants: selectMutants,
 };

@@ -8,6 +8,7 @@
  * server answers fetch from a folder (a built site) or from a list of answers.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -44,7 +45,7 @@ const CONTENT_TYPES = {
  * @typedef {Object} BrowserOptions
  * @property {string} url - The address of the page, with its fragment.
  * @property {(Map<string, string>|null)} storage - The localStorage of the browser, shared by every page and tab of the site; null when storage is switched off.
- * @property {function(string): (Answer|null)} server - Answers a request for an address; null fails the request like a network error.
+ * @property {(url: string) => (Answer|null)} server - Answers a request for an address; null fails the request like a network error.
  * @property {number} [now] - The moment of the clock, in milliseconds since 1970; NOW when not given.
  */
 
@@ -102,7 +103,7 @@ function response(answer) {
  *
  * @param {string} root - The folder, for example the build directory.
  * @param {string} origin - The origin of the site, for example `https://example.com`.
- * @returns {function(string): (Answer|null)} The server.
+ * @returns {(url: string) => (Answer|null)} The server.
  */
 function serveDirectory(root, origin) {
   /**
@@ -137,7 +138,7 @@ function serveDirectory(root, origin) {
  * A server with fixed answers; an address without an answer fails like a network error.
  *
  * @param {Object<string, Answer>} answers - Answer per address.
- * @returns {function(string): (Answer|null)} The server.
+ * @returns {(url: string) => (Answer|null)} The server.
  */
 function serveAnswers(answers) {
   /**
@@ -180,7 +181,7 @@ function createBrowser(options) {
    * Record a call of crypto.subtle and pass it on to Node's Web Crypto API.
    *
    * @param {string} method - `digest`, `importKey` or `decrypt`.
-   * @returns {function(...*): Promise<*>} The recording method.
+   * @returns {(...parameters: Array<any>) => Promise<any>} The recording method.
    */
   function recordedCrypto(method) {
     /**
@@ -191,7 +192,8 @@ function createBrowser(options) {
     function call() {
       const args = Array.from(arguments);
       records.cryptoCalls.push({ method: method, args: args });
-      return globalThis.crypto.subtle[method].apply(globalThis.crypto.subtle, args);
+      // The Web Crypto API of Node from its crypto module, which Node 18 has too; globalThis.crypto came with Node 19.
+      return crypto.webcrypto.subtle[method].apply(crypto.webcrypto.subtle, args);
     }
     return call;
   }

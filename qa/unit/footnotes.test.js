@@ -66,7 +66,7 @@ function section(items) {
 /**
  * A link resolver that records every target it is asked for (a spy).
  *
- * @returns {{calls: Array<string>, resolve: function(string): string}} The spy.
+ * @returns {{calls: Array<string>, resolve: (href: string) => string}} The spy.
  */
 function linkSpy() {
   const spy = { calls: [], resolve: null };

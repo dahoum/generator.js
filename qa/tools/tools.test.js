@@ -1,15 +1,21 @@
 'use strict';
 
 /**
- * @file Tests for the QA tools: tokenizer, mutation operators and mutation runner helpers.
+ * @file Tests for the QA tools: tokenizer, mutation operators, mutation runner helpers, and the web server of the
+ * real browsers.
  */
 
 const assert = require('node:assert');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
 const test = require('node:test');
 
 const tokenizer = require('./tokenizer.js');
 const mutators = require('./mutators.js');
 const mutation = require('./mutation.js');
+const realBrowsers = require('./real-browsers.js');
+const fixtures = require('../helpers/fixtures.js');
 
 /**
  * Compact form of tokens for comparisons.
@@ -201,3 +207,153 @@ function runnerHelpers() {
   }, /Unknown argument --nope/);
 }
 test('mutation runner helpers', runnerHelpers);
+
+/**
+ * Wait until a process has ended.
+ *
+ * @param {number} pid - The process id.
+ * @returns {Promise<boolean>} True when the process ended within two seconds.
+ */
+async function processEnds(pid) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      return true;
+    }
+    await new Promise(
+      /**
+       * Wait 50 milliseconds.
+       *
+       * @param {(value: void) => void} resolve - Called after the wait.
+       * @returns {void}
+       */
+      function wait(resolve) {
+        setTimeout(resolve, 50);
+      }
+    );
+  }
+  return false;
+}
+
+/**
+ * runTests reports passed and failed runs, gives the tests the sandbox as their
+ * temporary directory, and ends a run that loops forever at the timeout, with
+ * the process of its test file.
+ *
+ * @returns {Promise<void>} Resolves when the checks are done.
+ */
+async function runningTests() {
+  const sandbox = fixtures.tempDir();
+  const files = {
+    'passes.test.js': "require('node:test')('passes', function passes() { require('fs').writeFileSync('tmpdir.txt', require('os').tmpdir()); });",
+    'fails.test.js': "require('node:test')('fails', function fails() { throw new Error('no'); });",
+    'loops.test.js': "require('fs').writeFileSync('pid.txt', String(process.pid)); require('node:test')('loops', function loops() { for (;;) {} });",
+  };
+  fixtures.writeFiles(sandbox, files);
+  assert.strictEqual(await mutation.runTests('none', sandbox, [path.join(sandbox, 'passes.test.js')], 20000), 'passed');
+  assert.strictEqual(fs.readFileSync(path.join(sandbox, 'tmpdir.txt'), 'utf8'), sandbox);
+  assert.strictEqual(await mutation.runTests('none', sandbox, [path.join(sandbox, 'fails.test.js')], 20000), 'failed');
+  assert.strictEqual(await mutation.runTests('none', sandbox, [path.join(sandbox, 'loops.test.js')], 1500), 'timeout');
+  assert.strictEqual(await processEnds(Number(fs.readFileSync(path.join(sandbox, 'pid.txt'), 'utf8'))), true);
+}
+test('runTests ends a looping test with all its processes and keeps temporary files in the sandbox', runningTests);
+
+/**
+ * Ask a server for a path exactly as written, without the normalisation of a URL.
+ *
+ * @param {string} origin - The address of the server.
+ * @param {string} requestPath - The path, such as `/%2e%2e/secret.txt`.
+ * @returns {Promise<{status: number, type: string, cache: string, body: string}>} The answer.
+ */
+function getRaw(origin, requestPath) {
+  const url = new URL(origin);
+  return new Promise(
+    /**
+     * Send the request and collect the answer.
+     *
+     * @param {(answer: {status: number, type: string, cache: string, body: string}) => void} resolve - Receives the answer.
+     * @param {(error: Error) => void} reject - Receives the error.
+     * @returns {void}
+     */
+    function ask(resolve, reject) {
+      const request = http.get(
+        { host: url.hostname, port: url.port, path: requestPath },
+        /**
+         * Collect the body of the answer.
+         *
+         * @param {http.IncomingMessage} response - The answer.
+         * @returns {void}
+         */
+        function answered(response) {
+          const chunks = [];
+          response.on(
+            'data',
+            /**
+             * Keep a chunk.
+             *
+             * @param {Buffer} chunk - A part of the body.
+             * @returns {void}
+             */
+            function data(chunk) {
+              chunks.push(chunk);
+            }
+          );
+          response.on(
+            'end',
+            /**
+             * Give the answer.
+             *
+             * @returns {void}
+             */
+            function end() {
+              resolve({
+                status: response.statusCode,
+                type: String(response.headers['content-type']),
+                cache: String(response.headers['cache-control']),
+                body: Buffer.concat(chunks).toString('utf8'),
+              });
+            }
+          );
+        }
+      );
+      request.on('error', reject);
+    }
+  );
+}
+
+/**
+ * The web server of the real browsers serves the files of a build directory with their content types and without
+ * caching, an index.html for a folder, and nothing outside the build directory.
+ *
+ * @returns {Promise<void>} Resolves when the checks are done.
+ */
+async function staticServer() {
+  const root = fixtures.tempDir();
+  fixtures.writeFiles(root, {
+    'secret.txt': 'outside',
+    'public/index.html': '<p>Public</p>',
+    'public/cat/index.html': '<p>Cat</p>',
+    'public/images/logo.svg': '<svg></svg>',
+    'public/media/data.bin': 'data',
+  });
+  const served = await realBrowsers.serveDirectory(path.join(root, 'public'));
+  try {
+    assert.match(served.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.deepStrictEqual(await getRaw(served.origin, '/'), {
+      status: 200,
+      type: 'text/html; charset=utf-8',
+      cache: 'no-store',
+      body: '<p>Public</p>',
+    });
+    assert.strictEqual((await getRaw(served.origin, '/cat/')).body, '<p>Cat</p>');
+    assert.strictEqual((await getRaw(served.origin, '/images/logo.svg')).type, 'image/svg+xml');
+    assert.strictEqual((await getRaw(served.origin, '/media/data.bin')).type, 'application/octet-stream');
+    assert.strictEqual((await getRaw(served.origin, '/missing.html')).status, 404);
+    assert.strictEqual((await getRaw(served.origin, '/cat')).status, 404);
+    assert.strictEqual((await getRaw(served.origin, '/%2e%2e/secret.txt')).status, 404);
+  } finally {
+    served.server.close();
+  }
+}
+test('the web server of the real browsers serves a build directory, and nothing outside it', staticServer);

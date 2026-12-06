@@ -14,9 +14,9 @@ const path = require('path');
  * @property {Array<string>} logs - Messages passed to log().
  * @property {Array<string>} warnings - Messages passed to warn().
  * @property {Array<string>} errors - Messages passed to error().
- * @property {function(string): void} log - Records an informational message.
- * @property {function(string): void} warn - Records a warning.
- * @property {function(string): void} error - Records an error.
+ * @property {(message: string) => void} log - Records an informational message.
+ * @property {(message: string) => void} warn - Records a warning.
+ * @property {(message: string) => void} error - Records an error.
  */
 
 /**
@@ -244,12 +244,35 @@ function cleanPng() {
 }
 
 /**
- * Create an empty temporary directory.
+ * The temporary directories this process created. They are removed when the
+ * process ends, so that the tests leave nothing behind: one run of the unit
+ * tests makes about 80 of them.
+ * @type {Array<string>}
+ */
+const TEMPORARY_DIRECTORIES = [];
+
+/**
+ * Remove the temporary directories of this process.
+ *
+ * @returns {void}
+ */
+function removeTemporaryDirectories() {
+  for (const directory of TEMPORARY_DIRECTORIES) {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+process.on('exit', removeTemporaryDirectories);
+
+/**
+ * Create an empty temporary directory, removed when the process ends.
  *
  * @returns {string} Its path.
  */
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'generator-qa-'));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'generator-qa-'));
+  TEMPORARY_DIRECTORIES.push(directory);
+  return directory;
 }
 
 /**
@@ -390,8 +413,92 @@ function makeSite() {
   return root;
 }
 
+/**
+ * A small image that a real browser shows: 8 by 8 yellow pixels, a PNG without metadata.
+ * @type {Buffer}
+ */
+const EXAMPLE_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGP4f8MXK2IYWhIAtGOJATyXkVwAAAAASUVORK5CYII=', 'base64');
+
+/**
+ * A logo that a real browser shows: a yellow rectangle of 40 by 20, as SVG.
+ * @type {string}
+ */
+const EXAMPLE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 40 20"><rect width="40" height="20" fill="#ffd84d"/></svg>';
+
+/**
+ * The master secret of the example encrypted site.
+ * @type {string}
+ */
+const EXAMPLE_SECRET = 'a master secret of at least 32 characters';
+
+/**
+ * The two recipients of the example encrypted site: Ivor Jüchtern, who offered himself as the example, and a made-up second one.
+ * @type {Array<Object>}
+ */
+const EXAMPLE_RECIPIENTS = [
+  { name: 'Ivor', family: 'Jüchtern', mail: 'ij@ivorjuechtern.de', line: 6 },
+  { name: 'Anna', family: 'Vermeulen', mail: 'Anna@Vermeulen.example', line: 9 },
+];
+
+/**
+ * generator.yaml of the example encrypted site: the exceptions of the technology site, and the two recipients.
+ * @type {string}
+ */
+const EXAMPLE_SETTINGS = [
+  'encrypted: true',
+  'exceptions:',
+  '  index.html: public',
+  '  welcome.html: recipient',
+  'recipients:',
+  '  - name: Ivor',
+  '    family: Jüchtern',
+  '    mail: ij@ivorjuechtern.de',
+  '  - name: Anna',
+  '    family: Vermeulen',
+  '    mail: Anna@Vermeulen.example',
+  '',
+].join('\n');
+
+/**
+ * A site with the structure of olivaenergy/technology, without its
+ * generator.yaml: the public page (a copy of its index.html) at the address of
+ * the site, the welcome page (a copy of its welcome.html) whose button leads to
+ * home.html, the home page of the recipients with an image, a logo and links to
+ * the articles, and articles with photos, PDFs, a link that opens a photo, an
+ * icon of the template in single quotes and a link to another site.
+ *
+ * @returns {string} The site's root directory.
+ */
+function makeTechnologySite() {
+  const root = makeSite();
+  writeFiles(root, {
+    'templates/index.html': PUBLIC_TEMPLATE,
+    'templates/welcome.html': WELCOME_TEMPLATE,
+    'templates/article.html': ARTICLE_TEMPLATE.replace(
+      '{{content}}',
+      "<img src='{{root}}images/nested/icon.png' alt=\"\">\n<a href=\"https://other.example/\">Other</a>\n{{content}}"
+    ),
+    'templates/images/logo.svg': EXAMPLE_SVG,
+    'content/home/home.md':
+      '---\ncategory: Start\ntitle: Oliva Energy\nimage: images/portal.png\n---\n[Portal](cat/a-first.html)\n[Controller](cat/c-third.html)\n' +
+      '<img src="images/logo.svg" alt="Oliva Energy">',
+    'content/home/images/portal.png': EXAMPLE_PNG,
+    'content/cat/c-third/c.md':
+      '---\ncategory: Cat\ntitle: Third\n---\n![A photo](images/photo.png)\n[The report](pdfs/report.pdf)\n' +
+      '<a href="c-third/images/photo.png">Zoom</a>\n[Top](#top)\n',
+    'content/cat/c-third/images/photo.png': metadataPng(),
+    'content/cat/c-third/pdfs/report.pdf': '%PDF-1.4 report',
+  });
+  return root;
+}
+
 module.exports = {
   ARTICLE_TEMPLATE: ARTICLE_TEMPLATE,
+  EXAMPLE_PNG: EXAMPLE_PNG,
+  EXAMPLE_RECIPIENTS: EXAMPLE_RECIPIENTS,
+  EXAMPLE_SECRET: EXAMPLE_SECRET,
+  EXAMPLE_SETTINGS: EXAMPLE_SETTINGS,
+  EXAMPLE_SVG: EXAMPLE_SVG,
   INDEX_TEMPLATE: INDEX_TEMPLATE,
   PNG_SIGNATURE: PNG_SIGNATURE,
   PUBLIC_TEMPLATE: PUBLIC_TEMPLATE,
@@ -403,6 +510,7 @@ module.exports = {
   frame: frame,
   hex: hex,
   makeSite: makeSite,
+  makeTechnologySite: makeTechnologySite,
   metadataPng: metadataPng,
   pngChunk: pngChunk,
   pngHeader: pngHeader,

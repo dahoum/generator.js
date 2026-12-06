@@ -45,18 +45,21 @@ All code is written out in full, the generator, the tests and the tools alike. `
 
 ## Quality checks
 
-All three must pass before a pull request is opened (`npm run qa` runs them in order):
+`qa/qa.js` runs the checks in three ways (README.md, Quality assurance):
 
 ```
-npm test            # unit tests (qa/unit/), the style check, the tools' own tests
-npm run coverage    # 100 % of lines, branches and functions of generator.js
-npm run mutation    # every mutant killed
+node qa/qa.js             # the help: what the other two run, where, and how long they take
+node qa/qa.js --partial   # npm test: the fast checks, about 5 seconds, anywhere: unit tests, style check, tools' tests
+node qa/qa.js --all       # npm run qa: the Mac only: --partial, TypeScript, coverage, Safari and Chrome, mutation
 ```
 
-- Tests use `node:test` only, in `qa/unit/*.test.js`; shared helpers are in `qa/helpers/`. Write tests for every change, edge cases included.
+- In the cloud, Claude runs `--partial` and the checks of `--all` that run there: the TypeScript check (the `npx` command of `TYPESCRIPT` in `qa/qa.js`), `npm run coverage` (100 % of lines, branches and functions of generator.js) and `npm run mutation` (every mutant killed). Safari runs only on the Mac: the pull request gives the owner the one command, `node qa/qa.js --all`.
+- `--partial` runs before each build of a site that uses generator.js, and a failure stops the build: keep it fast (seconds), without the network, without a browser and without anything `npm ci` does not install.
+- The TypeScript check reads the JSDoc against the code; it must report no error. Write function types as TypeScript reads them, `(message: string) => void`, never `function(string): void`.
+- Tests use `node:test` only, in `qa/unit/*.test.js`; shared helpers are in `qa/helpers/`. Write tests for every change, edge cases included. Tests remove what they write into the temporary folder (`fixtures.tempDir()` does it).
 - While working, mutate only the lines you changed: `node qa/tools/mutation.js --lines 100-200`; `--rerun` repeats only the last survivors. Run the full mutation check once before the pull request.
 - A mutant that cannot change the behaviour (an equivalent mutant) goes into `qa/equivalent-mutants.js` with the reason; the list is empty now, so prefer a test or simpler code. The check also fails on an entry that no longer survives.
-- Write the results in the pull request: number of tests, coverage, mutants killed.
+- Write the results in the pull request: number of tests, coverage, mutants killed, TypeScript errors.
 
 ## Safety
 

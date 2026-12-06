@@ -304,24 +304,80 @@ stops the build with the line number.
 ## Quality assurance
 
 Everything lives in `qa/` and is plain JavaScript on Node's built-in test
-runner. There are no dependencies. Node 22 or newer is needed for the QA
-scripts; the generator itself runs on Node 18+.
+runner, without dependencies. `qa/qa.js` runs the checks in three ways:
 
-| Command | What it checks |
-|---|---|
-| `npm test` | All tests: unit tests (`qa/unit/`), tests of the QA tools (`qa/tools/`) and the style check (`qa/style.test.js`). |
-| `npm run coverage` | Unit tests with coverage; fails below 100 % of lines, branches and functions of `generator.js`. |
-| `npm run mutation` | Mutation testing: makes about a thousand small changes to `generator.js` (one at a time) and checks that the unit tests fail for every one. Survivors that cannot be detected by any test are listed with a reason in `qa/equivalent-mutants.js`. `--rerun` repeats only the last survivors, `--lines 100-200` limits the run. |
-| `npm run qa` | All of the above. |
+| Command | Where | What it checks |
+|---|---|---|
+| `node qa/qa.js` | anywhere | Nothing: it prints the help, with what the other two run, where, and how long they take. |
+| `node qa/qa.js --partial`, also `npm test` | any computer with Node 18 or newer, without the network and without a browser; Claude in the cloud; a site before each build | The fast checks, about 5 seconds: every `*.test.js` of `qa/`. These are the unit tests (`qa/unit/`), among them the encryption round trip and the check that no name, mail address or key of a recipient is published; the style check (`qa/style.test.js`); and the tests of the QA tools (`qa/tools/`, `qa/qa.test.js`). |
+| `node qa/qa.js --all`, also `npm run qa` | the Mac only, with Node 22 or newer | Every check, about 10 minutes with 8 cores or more, in this order, up to the first that fails: `--partial`, the TypeScript check, the coverage, the real browsers, the mutation run. |
+
+The checks of `--all` after `--partial`:
+
+- **The TypeScript check** reads the JSDoc and checks it against the code:
+  the types of the parameters, of the return values and of the typedefs.
+  `npx` fetches `typescript@7` and `@types/node@22` into its own cache and runs
+  `tsc --project qa/tsconfig.json`, in about 2 seconds; nothing is installed in
+  the project, so generator.js keeps no dependencies, and the first run needs
+  the network. `qa/tsconfig.json` checks JavaScript only (`allowJs`, `checkJs`,
+  `noEmit`), reads the files as Node does (`module: nodenext`: CommonJS), and
+  knows the browser (`lib: DOM`), where the loader of encrypted pages runs.
+  `strict` is off: strict mode adds 280 errors, nearly all of them `null`
+  and `undefined` that the code and the tests handle at run time (`BACKLOG.md`).
+- **The coverage** (`npm run coverage`): the unit tests with coverage; fails
+  below 100 % of lines, branches and functions of `generator.js`.
+- **The real browsers** (`qa/tools/real-browsers.js`): the encrypted example
+  site of the tests, served on 127.0.0.1, in the Safari and the Google Chrome of
+  the Mac. The invitation of Ivor Jüchtern shows the welcome page, "Ivor
+  Jüchtern" intact; the key leaves the address bar and is kept with the moment;
+  the button of the welcome page leads to `home.html`, with a PNG image and an
+  SVG logo decrypted and shown; an article opens in a new tab; a key kept 31
+  days ago is forgotten, a key kept 29 days ago still opens the page; a visitor
+  without a key sees the public page. Safari is driven by `safaridriver`, which
+  comes with macOS, over WebDriver with the `fetch` of Node; Google Chrome runs
+  without a window and is driven over the DevTools protocol with the
+  `WebSocket` of Node 22. No package is needed.
+- **The mutation run** (`npm run mutation`): makes about 2,400 small changes to
+  `generator.js` (one at a time) and checks that the unit tests fail for every
+  one, as many at a time as the computer has cores: about 10 minutes with 8
+  cores, about an hour with 2. Survivors that cannot be detected by any test
+  are listed with a reason in `qa/equivalent-mutants.js`. `--rerun` repeats only the last survivors,
+  `--lines 100-200` limits the run. Each test run has the sandbox of its mutant
+  as temporary folder and is a process group of its own, which ends at the
+  timeout as a whole.
+
+Once on the Mac, before the first `--all`: `safaridriver --enable` (allows
+Safari to be driven; asks for the password of the Mac), Google Chrome in
+`/Applications`, and Node 22 or newer.
+
+### Before each build of a site
+
+A site built with generator.js runs `--partial` of the generator it uses
+before its build, so that a generator that fails its checks never builds the
+site, for example in its `package.json`:
+
+```json
+"build": "node node_modules/generator.js/qa/qa.js --partial && node generate.js"
+```
+
+When a check fails, `qa.js` ends with exit code 1, and `&&` stops the build.
+For arguments it does not know, `qa.js` prints the help and ends with exit code
+2, so a mistyped build command stops the build too. `--partial` needs nothing
+but Node and the files of generator.js that `npm ci` installs, and the tests
+remove the temporary sites they build.
 
 Layout:
 
 ```
 qa/
+  qa.js                 the runner: the help, --partial and --all
+  qa.test.js            tests of the runner
+  tsconfig.json         the settings of the TypeScript check
   unit/                 unit tests of generator.js, one file per area
-  helpers/              test data (hand-built JPEG/PNG files, example site), the module loader, and a
+  helpers/              test data (hand-built JPEG/PNG files, example sites), the module loader, and a
                         simulated browser for the loader of encrypted pages
-  tools/                tokenizer, style checker, mutation operators and runner, with their own tests
+  tools/                tokenizer, style checker, mutation operators and runner, the real browsers,
+                        with their own tests
   style.test.js         runs the style checker on every .js file
   equivalent-mutants.js documented mutants that no test can detect
 ```
@@ -337,6 +393,7 @@ All JavaScript (generator, tests and tools) is written in long form, and
 - `&&`/`||` only inside conditions or `return` statements, never to pick defaults,
 - object literals spell out `key: value`,
 - every function has a JSDoc comment with a description, `@param {type} name - description`
-  for every parameter and `@returns {type}`.
+  for every parameter and `@returns {type}`; a function type is written as TypeScript reads it,
+  `(message: string) => void`, not `function(string): void`, which TypeScript 7 no longer reads.
 
 Regular expressions still contain `?` where it is part of the pattern syntax.

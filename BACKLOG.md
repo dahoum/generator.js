@@ -27,8 +27,6 @@ Noted on 6 December 2026, not asked for. The loader shows a page after every fil
 
 Noted on 6 December 2026, not asked for. `style.css` stays plain, and the images it refers to (`url(images/…)`) are encrypted, so they do not show; the public page, which is plain, cannot show the images of the site either. The style sheet and the public page of olivaenergy/technology use no images. If an encrypted site needs a background image or a logo on its public page, the files that `style.css` and the public page refer to could stay plain.
 
-## 3. The mutation runner leaves running tests and temporary folders behind
+## 4. The TypeScript check in strict mode
 
-Noted on 6 December 2026, not asked for. When a mutant makes a test loop forever, `qa/tools/mutation.js` kills its `node --test` process after 60 seconds, but the processes of the test files that `node --test` started run on, with no parent, until they are killed by hand. They do not change the result (the mutant counts as killed), but they take the processor from the rest of the run, which then takes longer. The runner could start each run as a process group of its own and kill the whole group.
-
-The tests also never remove the temporary sites they build in the temporary folder of the system (`generator-qa-*`): one run of the unit tests leaves 77 folders, about 11 MB, so a full mutation run of about 2,400 mutants leaves about 25 GB, and on 6 December 2026 the disk ran full. The runner could give each mutant its sandbox as temporary folder (`TMPDIR`), which it deletes after the mutant, or the tests could remove their sites.
+Noted on 6 December 2026, not asked for. `node qa/qa.js --all` runs TypeScript with `strict` off (`qa/tsconfig.json`), and it reports no error. With `strict` on, TypeScript 7 reports 280 errors, 80 of them in generator.js: nearly all are values that may be `null` or `undefined` for TypeScript (the result of `Map#get`, of a regular expression, an option not given), which the code and the tests handle at run time, and objects that are built up field by field. Strict mode could be switched on file by file, generator.js first, with the JSDoc made exact.

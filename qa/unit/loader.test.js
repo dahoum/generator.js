@@ -60,7 +60,7 @@ function browserWith(hash, storage) {
  */
 async function contentKey() {
   const bytes = crypto.randomBytes(32);
-  const key = await globalThis.crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['decrypt']);
+  const key = await crypto.webcrypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['decrypt']);
   return { bytes: bytes, key: key };
 }
 
@@ -163,6 +163,7 @@ test('keptKey gives the key kept in the browser, or none', keyFromTheBrowser);
  */
 function keyExpires() {
   const stored = browsers.NOW - THIRTY_DAYS;
+  /** @type {Array<[number, string]>} */
   const cases = [
     [browsers.NOW - 1, 'kept'],
     [browsers.NOW, 'kept'],
@@ -497,6 +498,7 @@ async function visiblePageStays() {
   const content = await contentKey();
   const data = pageData(content.bytes, '<p>secret</p>');
   const stranger = generator.recipientKey(SECRET, 'c@b.c').toString('base64url');
+  /** @type {Array<[string, Array<string>, Array<boolean>]>} */
   const cases = [
     ['', [], []],
     ['#portal', [], []],
