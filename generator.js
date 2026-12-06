@@ -6,7 +6,9 @@
  * Reads Markdown articles with a small frontmatter block from a content
  * directory, renders them into HTML templates and writes a static site into a
  * build directory. Published images are copied without privacy-relevant
- * metadata (EXIF including GPS, XMP, IPTC, comments).
+ * metadata (EXIF including GPS, XMP, IPTC, comments). A site whose
+ * generator.yaml says `encrypted: true` is published encrypted, readable only
+ * through the personal links of its recipients.
  *
  * Code style, enforced by qa/style.test.js:
  * - no conditional (`a ? b : c`), optional chaining (`?.`) or nullish (`??`) operators,
@@ -15,6 +17,7 @@
  * - a complete JSDoc comment on every function.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -79,6 +82,102 @@ const INLINE_TOKENS =
 const FOOTNOTE_DEFINITION = /^\[\^([\w-]+)\]:\s*(.*)$/;
 
 /**
+ * The settings file of a site, in its root directory: it says whether the site
+ * is encrypted, and for whom.
+ * @type {string}
+ */
+const SITE_SETTINGS_FILE = 'generator.yaml';
+
+/**
+ * A line of generator.yaml that holds a setting: `key: value` at the top, in a
+ * map below a setting (`  key: value`), or in a list (`- key: value`, then
+ * `  key: value`). A key is a word, or a file name such as `index.html`.
+ * Groups: the indentation, the list marker with its spaces (or undefined), the
+ * key, and the value (or undefined when nothing follows the colon).
+ * @type {RegExp}
+ */
+const SETTINGS_LINE = /^([ ]*)(-[ ]+)?(\w[\w.-]*):(?:[ ]+(.*))?$/;
+
+/**
+ * The settings of generator.yaml that hold the lines below them: a map of
+ * exceptions, and the list of recipients.
+ * @type {Array<string>}
+ */
+const SETTINGS_BLOCKS = ['exceptions', 'recipients'];
+
+/**
+ * The fields of a recipient in generator.yaml, all required; they are also
+ * the placeholders of the recipient page.
+ * @type {Array<string>}
+ */
+const RECIPIENT_FIELDS = ['name', 'family', 'mail'];
+
+/**
+ * The kinds of exceptions in generator.yaml: a `public` page is published
+ * unencrypted and shows around every encrypted page; a `recipient` page is
+ * made once per recipient and encrypted with the key of that recipient alone.
+ * @type {Array<string>}
+ */
+const EXCEPTION_KINDS = ['public', 'recipient'];
+
+/**
+ * What the error of a line of generator.yaml says when the parser does not understand the line.
+ * @type {string}
+ */
+const SETTINGS_NOT_UNDERSTOOD = 'not understood (see "Encrypted sites" in the README of generator.js).';
+
+/**
+ * The environment variable that holds the master secret of an encrypted site.
+ * @type {string}
+ */
+const SECRET_VARIABLE = 'GENERATOR_SECRET';
+
+/**
+ * The shortest master secret accepted, in characters: a short secret could be
+ * guessed, and with it every link.
+ * @type {number}
+ */
+const MINIMUM_SECRET_LENGTH = 32;
+
+/**
+ * Put in front of the mail address of a recipient when the key of the
+ * recipient is derived from the master secret. Changing it changes every link.
+ * @type {string}
+ */
+const RECIPIENT_KEY_LABEL = 'generator.js recipient key ';
+
+/**
+ * Files and folders at the top of the build directory that an encrypted site
+ * publishes plain: the style sheet, and the fonts it refers to.
+ * @type {Array<string>}
+ */
+const PLAIN_FILES = ['style.css', 'fonts'];
+
+/**
+ * The visible page around every encrypted page of a site without a public
+ * page: an empty page, with no words of its own.
+ * @type {string}
+ */
+const EMPTY_PAGE = [
+  '<!DOCTYPE html>',
+  '<html>',
+  '<head>',
+  '<meta charset="UTF-8">',
+  '<meta name="viewport" content="width=device-width, initial-scale=1.0">',
+  '</head>',
+  '<body>',
+  '</body>',
+  '</html>',
+  '',
+].join('\n');
+
+/**
+ * The start tag of the head of a page, with or without attributes.
+ * @type {RegExp}
+ */
+const HEAD_START = /<head(?:\s[^>]*)?>/i;
+
+/**
  * @typedef {Object} Footnote
  * @property {number} number - Shown number: the position of the first reference among all footnotes.
  * @property {number} references - How many references to the footnote have been rendered so far.
@@ -109,6 +208,8 @@ const FOOTNOTE_DEFINITION = /^\[\^([\w-]+)\]:\s*(.*)$/;
  * @property {Logger} [logger] - Where messages go. Default: `console`.
  * @property {string} [homeDir] - The user's home directory, which is never used as build directory. Default: `os.homedir()`.
  * @property {Array<Language>} [languages] - Two or more languages switch on the multilingual layout (see README).
+ * @property {Object<string, (string|undefined)>} [environment] - Environment variables; the master secret of an encrypted site is read from them. Default: `process.env`.
+ * @property {boolean} [terminal] - Whether error messages go to a terminal, which shows them in colour. Default: whether the standard error stream is one.
  */
 
 /**
@@ -123,6 +224,8 @@ const FOOTNOTE_DEFINITION = /^\[\^([\w-]+)\]:\s*(.*)$/;
  * @property {Logger} logger - Where messages go.
  * @property {string} homeDir - The user's home directory.
  * @property {(Array<Language>|null)} languages - Languages of a multilingual site, or null.
+ * @property {Object<string, (string|undefined)>} environment - Environment variables.
+ * @property {boolean} terminal - Whether error messages go to a terminal.
  */
 
 /**
@@ -218,6 +321,71 @@ const FOOTNOTE_DEFINITION = /^\[\^([\w-]+)\]:\s*(.*)$/;
  * @typedef {Object} BuildResult
  * @property {Array<Article>} articles - Published articles.
  * @property {string} outputDir - The build directory.
+ */
+
+/**
+ * @typedef {Object} Recipient
+ * @property {string} name - First name of the recipient.
+ * @property {string} family - Family name of the recipient.
+ * @property {string} mail - Mail address of the recipient; with the master secret it gives the key of the recipient.
+ * @property {number} line - Line of generator.yaml where the recipient starts.
+ */
+
+/**
+ * @typedef {Object} Exception
+ * @property {string} name - File name of a template, such as `index.html`.
+ * @property {string} kind - `public` or `recipient`.
+ * @property {number} line - Line of generator.yaml that names the template.
+ */
+
+/**
+ * @typedef {Object} SiteSettings
+ * @property {(boolean|null)} encrypted - The value of `encrypted:`, or null when generator.yaml does not set it.
+ * @property {Array<Exception>} exceptions - The exceptions to the encryption, at most one of each kind.
+ * @property {Array<Recipient>} recipients - The recipients, in the order of generator.yaml.
+ */
+
+/**
+ * @typedef {Object} Encryption
+ * @property {string} secret - The master secret.
+ * @property {Array<Recipient>} recipients - The recipients, at least one.
+ * @property {Array<Exception>} exceptions - The exceptions to the encryption.
+ */
+
+/**
+ * @typedef {Object} PublicPages
+ * @property {Map<string, string>} shells - The visible page of the encrypted pages of each folder that has one, by
+ *   folder: a public page, or the empty page; the build directory always has one.
+ * @property {Set<string>} files - The public pages, which are published as they are built.
+ */
+
+/**
+ * @typedef {Object} EncryptionContext
+ * @property {Buffer} contentKey - The content key of the build.
+ * @property {Object<string, string>} envelopes - The envelopes of the build.
+ * @property {PublicPages} publics - The public pages, and the visible page of every folder.
+ */
+
+/**
+ * @typedef {Object} EncryptionStats
+ * @property {number} pages - Number of HTML pages encrypted.
+ * @property {number} files - Number of other files encrypted.
+ */
+
+/**
+ * @typedef {Object} LoaderData
+ * @property {Object<string, string>} envelopes - The envelopes, in base64url, by identifier.
+ * @property {Object<string, string>} welcomes - The recipient pages, each encrypted with the key of its recipient, in
+ *   base64url, by identifier; only on the public page at the top of the site, empty elsewhere.
+ * @property {string} page - The page encrypted with the content key, in base64url; empty on the public page.
+ */
+
+/**
+ * @typedef {Object} RecipientLink
+ * @property {string} name - First name of the recipient.
+ * @property {string} family - Family name of the recipient.
+ * @property {string} mail - Mail address of the recipient.
+ * @property {string} link - The personal link: the address of the page, `#key=` and the key in base64url.
  */
 
 // ---------------------------------------------------------------------------
@@ -1361,8 +1529,10 @@ function resolveOptions(options) {
     logger: console,
     homeDir: os.homedir(),
     languages: null,
+    environment: process.env,
+    terminal: Boolean(process.stderr.isTTY),
   };
-  for (const name of ['contentDir', 'templatesDir', 'buildDir', 'stripImageMetadata', 'defaultLang', 'logger', 'homeDir']) {
+  for (const name of ['contentDir', 'templatesDir', 'buildDir', 'stripImageMetadata', 'defaultLang', 'logger', 'homeDir', 'environment', 'terminal']) {
     if (given[name] !== undefined) {
       settings[name] = given[name];
     }
@@ -1444,18 +1614,40 @@ function finishPage(html, pageFile, settings, footer) {
  * @returns {string} The finished page.
  */
 function completePage(html, pageFile, settings) {
-  let root = relativeUrl(path.dirname(pageFile), settings.buildDir);
-  if (root !== '') {
-    root += '/';
-  }
-  const page = fill(html, 'root', root);
-  const leftover = findLeftoverPlaceholders(page);
-  if (leftover.length > 0) {
-    settings.logger.warn(
-      'WARNING: Unfilled placeholder(s) ' + leftover.join(', ') + ' in ' + path.relative(settings.buildDir, pageFile)
-    );
-  }
+  const page = fill(html, 'root', rootOf(pageFile, settings.buildDir));
+  reportLeftovers(page, path.relative(settings.buildDir, pageFile), settings.logger);
   return page;
+}
+
+/**
+ * The relative path from a page to a folder above it, for links: the value of
+ * `{{root}}` when the folder is the build directory.
+ *
+ * @param {string} pageFile - Where the page is written.
+ * @param {string} folder - The folder, the page's own or one above it.
+ * @returns {string} `""` for a page in the folder itself, otherwise `"../"`, `"../../"` and so on.
+ */
+function rootOf(pageFile, folder) {
+  const root = relativeUrl(path.dirname(pageFile), folder);
+  if (root === '') {
+    return '';
+  }
+  return root + '/';
+}
+
+/**
+ * Warn about placeholders left over in a page.
+ *
+ * @param {string} html - The page, with every placeholder filled that could be filled.
+ * @param {string} name - The page or template named in the warning.
+ * @param {Logger} logger - Where the warning goes.
+ * @returns {void}
+ */
+function reportLeftovers(html, name, logger) {
+  const leftover = findLeftoverPlaceholders(html);
+  if (leftover.length > 0) {
+    logger.warn('WARNING: Unfilled placeholder(s) ' + leftover.join(', ') + ' in ' + name);
+  }
 }
 
 /**
@@ -1714,17 +1906,37 @@ function reportBuild(stats, pages, settings) {
 }
 
 /**
- * Build the site.
+ * Build the site. When generator.yaml in the root directory says
+ * `encrypted: true`, the built site is then encrypted for its recipients.
  *
  * @param {SiteOptions} [options] - Locations and behaviour; every option is optional.
  * @returns {(BuildResult|null)} The published articles, or null when nothing was built
  *   (content directory just created, or no publishable articles).
- * @throws {Error} When a required template is missing, an option is invalid or the build directory is unsafe.
+ * @throws {Error} When a required template is missing, an option is invalid, generator.yaml
+ *   cannot be used or is missing while the master secret is set, the master secret is missing,
+ *   or the build directory is unsafe.
  */
 function generateSite(options) {
   const settings = resolveOptions(options);
   checkTemplates(settings.templatesDir);
+  assertSettingsForSecret(settings);
+  const encryption = readEncryption(settings);
+  const result = buildSite(settings);
+  if (result !== null && encryption !== null) {
+    encryptBuild(settings, encryption);
+  }
+  return result;
+}
 
+/**
+ * Build the site into the build directory, without encryption.
+ *
+ * @param {Settings} settings - Build settings.
+ * @returns {(BuildResult|null)} The published articles, or null when nothing was built
+ *   (content directory just created, or no publishable articles).
+ * @throws {Error} When the build directory is unsafe or a texts file is not valid JSON.
+ */
+function buildSite(settings) {
   if (!fs.existsSync(settings.contentDir)) {
     fs.mkdirSync(settings.contentDir, { recursive: true });
     settings.logger.log('Created ' + settings.contentDir + '/ — add your .md files here.');
@@ -2495,35 +2707,978 @@ function generateMultilingualSite(settings) {
   return { articles: published, outputDir: settings.buildDir };
 }
 
+// ---------------------------------------------------------------------------
+// Encrypted sites: generator.yaml
+// ---------------------------------------------------------------------------
+
 /**
- * Command line entry point: builds the site in the current directory.
+ * The error for a line of generator.yaml.
  *
- * @param {Object<string, (string|undefined)>} environment - Environment variables; `SITE_URL` sets the site URL.
+ * @param {number} number - Line number, from 1.
+ * @param {string} message - What is wrong with the line. It never repeats the value of the line,
+ *   which may be a mail address, because build logs may be visible.
+ * @returns {Error} The error, naming the file and the line.
+ */
+function settingsError(number, message) {
+  return new Error(SITE_SETTINGS_FILE + ', line ' + String(number) + ': ' + message);
+}
+
+/**
+ * The value of a setting in generator.yaml: plain text, or text in double or
+ * single quotes (without escapes). A `#` at the start of a plain value, or
+ * after a space, starts a comment. Values that YAML would read as something
+ * else than plain text (lists, maps, anchors, tags, block text) are refused.
+ *
+ * @param {(string|undefined)} text - What follows the colon and its spaces, or undefined when nothing follows.
+ * @param {number} number - Line number, for the error.
+ * @returns {string} The value; empty when nothing (or only a comment) follows the colon.
+ * @throws {Error} When the value is not understood.
+ */
+function settingsValue(text, number) {
+  if (text === undefined) {
+    return '';
+  }
+  const quoted = text.match(/^(?:"([^"\\]*)"|'([^']*)')[ ]*(?:#.*)?$/);
+  if (quoted !== null) {
+    if (quoted[1] !== undefined) {
+      return quoted[1];
+    }
+    return quoted[2];
+  }
+  const plain = text.replace(/(?:^|[ ]+)#.*$/, '').trim();
+  if (/^[-?:,[\]{}#&*!|>'"%@`]|:( |$)/.test(plain)) {
+    throw settingsError(number, SETTINGS_NOT_UNDERSTOOD);
+  }
+  return plain;
+}
+
+/**
+ * Set a field of a recipient from a line of generator.yaml.
+ *
+ * @param {Recipient} recipient - The recipient of the list item.
+ * @param {string} key - `name`, `family` or `mail`.
+ * @param {string} value - The value.
+ * @param {number} number - Line number, for the error.
+ * @returns {void}
+ * @throws {Error} For another key, an empty value or a field set twice.
+ */
+function setRecipientField(recipient, key, value, number) {
+  if (!RECIPIENT_FIELDS.includes(key)) {
+    throw settingsError(number, 'unknown field "' + key + '": a recipient has a name, a family and a mail.');
+  }
+  if (value === '') {
+    throw settingsError(number, key + ' is empty.');
+  }
+  if (recipient[key] !== '') {
+    throw settingsError(number, key + ' is set twice.');
+  }
+  recipient[key] = value;
+}
+
+/**
+ * Check the recipients of generator.yaml: each has a name, a family name and a
+ * mail address, and no mail address is listed twice (capitals do not count).
+ *
+ * @param {Array<Recipient>} recipients - The recipients.
+ * @returns {void}
+ * @throws {Error} Naming the line of the first recipient that is not complete or repeats a mail address.
+ */
+function checkRecipients(recipients) {
+  const lines = new Map();
+  for (const recipient of recipients) {
+    if (recipient.name === '') {
+      throw settingsError(recipient.line, 'the recipient has no name.');
+    }
+    if (recipient.family === '') {
+      throw settingsError(recipient.line, 'the recipient has no family name.');
+    }
+    if (!/^[^\s@]+@[^\s@]+$/.test(recipient.mail)) {
+      throw settingsError(recipient.line, 'the recipient has no valid mail address.');
+    }
+    const mail = recipient.mail.toLowerCase();
+    if (lines.has(mail)) {
+      throw settingsError(recipient.line, 'the mail address of this recipient is already on line ' + String(lines.get(mail)) + '.');
+    }
+    lines.set(mail, recipient.line);
+  }
+}
+
+/**
+ * Add an exception from a line of generator.yaml: a template and its kind.
+ *
+ * @param {Array<Exception>} exceptions - The exceptions read so far.
+ * @param {string} name - File name of the template.
+ * @param {string} kind - The kind, `public` or `recipient`.
+ * @param {number} number - Line number, for the error.
+ * @returns {void}
+ * @throws {Error} For another kind, a template named twice, or a second template of the same kind.
+ */
+function addException(exceptions, name, kind, number) {
+  if (!EXCEPTION_KINDS.includes(kind)) {
+    throw settingsError(number, 'unknown kind of ' + name + ': an exception is public or recipient.');
+  }
+  for (const exception of exceptions) {
+    if (exception.name === name) {
+      throw settingsError(number, name + ' is set twice.');
+    }
+    if (exception.kind === kind) {
+      throw settingsError(number, 'more than one ' + kind + ' page: ' + exception.name + ' is ' + kind + ' already.');
+    }
+  }
+  exceptions.push({ name: name, kind: kind, line: number });
+}
+
+/**
+ * The exception of a kind.
+ *
+ * @param {Array<Exception>} exceptions - The exceptions.
+ * @param {string} kind - `public` or `recipient`.
+ * @returns {(Exception|null)} The exception, or null when no template is of that kind.
+ */
+function exceptionOf(exceptions, kind) {
+  for (const exception of exceptions) {
+    if (exception.kind === kind) {
+      return exception;
+    }
+  }
+  return null;
+}
+
+/**
+ * Read generator.yaml. The parser knows the small part of YAML the file
+ * needs: comment lines, `encrypted: true` or `false`, the map `exceptions:`
+ * of template names and kinds, and the list `recipients:` of `- name:`,
+ * `family:` and `mail:`, indented with spaces. Anything else is an error that
+ * names the line, so that a mistake can never switch encryption off unnoticed.
+ *
+ * @param {string} text - Contents of generator.yaml.
+ * @returns {SiteSettings} The settings.
+ * @throws {Error} Naming the line that is not understood or not valid.
+ */
+function parseSiteSettings(text) {
+  const result = { encrypted: null, exceptions: [], recipients: [] };
+  const keys = new Set();
+  let block = null;
+  let recipient = null;
+  let column = 0;
+  const lines = normalizeNewlines(text.replace(/^﻿/, '')).split('\n');
+  for (let index = 0; index < lines.length; index += 1) {
+    const number = index + 1;
+    if (/^\s*(#.*)?$/.test(lines[index])) {
+      continue;
+    }
+    const line = lines[index].match(SETTINGS_LINE);
+    if (line === null) {
+      throw settingsError(number, SETTINGS_NOT_UNDERSTOOD);
+    }
+    const value = settingsValue(line[4], number);
+    if (line[2] !== undefined) {
+      // A list item starts a recipient; its keys stand in the column after the marker.
+      if (block !== 'recipients') {
+        throw settingsError(number, SETTINGS_NOT_UNDERSTOOD);
+      }
+      recipient = { name: '', family: '', mail: '', line: number };
+      result.recipients.push(recipient);
+      column = line[1].length + line[2].length;
+      setRecipientField(recipient, line[3], value, number);
+    } else if (block === 'exceptions' && line[1] !== '') {
+      // The exceptions stand in the column of the first one.
+      if (result.exceptions.length === 0) {
+        column = line[1].length;
+      }
+      if (line[1].length !== column) {
+        throw settingsError(number, SETTINGS_NOT_UNDERSTOOD);
+      }
+      addException(result.exceptions, line[3], value, number);
+    } else if (line[1] !== '') {
+      if (recipient === null || line[1].length !== column) {
+        throw settingsError(number, SETTINGS_NOT_UNDERSTOOD);
+      }
+      setRecipientField(recipient, line[3], value, number);
+    } else {
+      if (keys.has(line[3])) {
+        throw settingsError(number, line[3] + ' is set twice.');
+      }
+      keys.add(line[3]);
+      if (line[3] === 'encrypted') {
+        if (value !== 'true' && value !== 'false') {
+          throw settingsError(number, 'encrypted must be true or false.');
+        }
+        result.encrypted = value === 'true';
+      } else if (SETTINGS_BLOCKS.includes(line[3])) {
+        if (value !== '') {
+          throw settingsError(number, 'the ' + line[3] + ' follow on the next lines.');
+        }
+      } else {
+        throw settingsError(number, 'unknown setting "' + line[3] + '".');
+      }
+      block = line[3];
+      recipient = null;
+    }
+  }
+  const recipientPage = exceptionOf(result.exceptions, 'recipient');
+  if (recipientPage !== null && exceptionOf(result.exceptions, 'public') === null) {
+    throw settingsError(recipientPage.line, 'the recipient page is shown on the public page, and no page is public.');
+  }
+  checkRecipients(result.recipients);
+  return result;
+}
+
+/**
+ * Whether the site is encrypted, and for whom: from generator.yaml in the
+ * root directory, and the master secret from the environment. Everything is
+ * checked before the build begins, so that a mistake stops the build before
+ * the build directory is touched.
+ *
+ * @param {Settings} settings - Build settings.
+ * @returns {(Encryption|null)} The master secret, the recipients and the exceptions, or null when
+ *   the site is built plain: without generator.yaml, or with `encrypted: false`.
+ * @throws {Error} When generator.yaml is not valid, does not set `encrypted`, lists no recipients
+ *   for an encrypted site, names a template that does not exist, or the master secret is missing
+ *   or too short.
+ */
+function readEncryption(settings) {
+  const file = path.join(settings.rootDir, SITE_SETTINGS_FILE);
+  if (!fs.existsSync(file)) {
+    return null;
+  }
+  const siteSettings = parseSiteSettings(fs.readFileSync(file, 'utf8'));
+  if (siteSettings.encrypted === null) {
+    throw new Error(SITE_SETTINGS_FILE + ' must say "encrypted: true" or "encrypted: false".');
+  }
+  if (!siteSettings.encrypted) {
+    return null;
+  }
+  if (siteSettings.recipients.length === 0) {
+    throw new Error(SITE_SETTINGS_FILE + ' says "encrypted: true" but lists no recipients.');
+  }
+  const secret = settings.environment[SECRET_VARIABLE];
+  if (secret === undefined || secret.trim().length < MINIMUM_SECRET_LENGTH) {
+    throw new Error(
+      SITE_SETTINGS_FILE + ' says "encrypted: true", so the build needs the master secret in the environment variable ' +
+        SECRET_VARIABLE + ', at least ' + String(MINIMUM_SECRET_LENGTH) + ' characters long. Make one with: ' +
+        'node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'base64url\'))"'
+    );
+  }
+  for (const exception of siteSettings.exceptions) {
+    if (!fs.existsSync(path.join(settings.templatesDir, exception.name))) {
+      throw settingsError(exception.line, 'the template ' + exception.name + ' is not in ' + settings.templatesDir + '/.');
+    }
+  }
+  return { secret: secret.trim(), recipients: siteSettings.recipients, exceptions: siteSettings.exceptions };
+}
+
+/**
+ * A message that must not be missed: an empty line before it and after it,
+ * and in red on a terminal. The log of a host is no terminal, so it gets the
+ * same text without colour codes, which would only show there as characters.
+ *
+ * @param {string} message - The message.
+ * @param {boolean} terminal - Whether the message goes to a terminal.
+ * @returns {string} The text to print.
+ */
+function alarmText(message, terminal) {
+  if (terminal) {
+    return '\n\u001b[31m' + message + '\u001b[0m\n';
+  }
+  return '\n' + message + '\n';
+}
+
+/**
+ * Stop the build of a site that has no generator.yaml while the master secret
+ * is set: the secret belongs to an encrypted site, and without its
+ * generator.yaml the site would be published unencrypted. The message is
+ * printed as an alarm, and the build directory is not touched.
+ *
+ * @param {Settings} settings - Build settings.
+ * @returns {void}
+ * @throws {Error} When the master secret is set and generator.yaml is missing; the error is marked
+ *   as printed, so that the command line does not print it again.
+ */
+function assertSettingsForSecret(settings) {
+  const secret = settings.environment[SECRET_VARIABLE];
+  if (secret === undefined || secret.trim() === '' || fs.existsSync(path.join(settings.rootDir, SITE_SETTINGS_FILE))) {
+    return;
+  }
+  const message =
+    SECRET_VARIABLE + ' is set, but the site in ' + settings.rootDir + ' has no ' + SITE_SETTINGS_FILE +
+    ': the build stops, so that an encrypted site is never published unencrypted. Restore ' + SITE_SETTINGS_FILE +
+    ', or build without ' + SECRET_VARIABLE + '.';
+  settings.logger.error(alarmText(message, settings.terminal));
+  const error = new Error(message);
+  error.printed = true;
+  throw error;
+}
+
+// ---------------------------------------------------------------------------
+// Encrypted sites: keys and envelopes
+// ---------------------------------------------------------------------------
+
+/**
+ * The key of a recipient: HMAC-SHA-256 of the master secret and the mail
+ * address in lower case. It stays the same from build to build while the
+ * secret stays, so the link of a recipient keeps working.
+ *
+ * @param {string} secret - The master secret.
+ * @param {string} mail - The mail address of the recipient.
+ * @returns {Buffer} The key, 32 bytes.
+ */
+function recipientKey(secret, mail) {
+  return crypto.createHmac('sha256', secret).update(RECIPIENT_KEY_LABEL + mail.toLowerCase()).digest();
+}
+
+/**
+ * The identifier of the envelope of a key: the first 8 bytes of the SHA-256 of
+ * the key, in base64url. It names no recipient.
+ *
+ * @param {Buffer} key - The key of a recipient.
+ * @returns {string} The identifier, 11 characters.
+ */
+function envelopeId(key) {
+  return crypto.createHash('sha256').update(key).digest().subarray(0, 8).toString('base64url');
+}
+
+/**
+ * Encrypt data with AES-256-GCM and a fresh random nonce.
+ *
+ * @param {Buffer} key - The key, 32 bytes.
+ * @param {Buffer} data - The plain data.
+ * @returns {Buffer} The 12-byte nonce, the ciphertext and the 16-byte tag.
+ */
+function encryptData(key, data) {
+  const nonce = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce);
+  return Buffer.concat([nonce, cipher.update(data), cipher.final(), cipher.getAuthTag()]);
+}
+
+/**
+ * The recipient page of one recipient: the template with the fields of the
+ * recipient, for the public page at the top of the site, where it is shown.
+ *
+ * @param {string} template - The recipient template, such as welcome.html.
+ * @param {Recipient} recipient - The recipient.
+ * @param {string} lang - The language of the site, for `{{lang}}`.
+ * @returns {string} The page: `{{name}}`, `{{family}}` and `{{mail}}` filled, escaped for HTML; `{{root}}` empty.
+ */
+function recipientPage(template, recipient, lang) {
+  let html = fill(fill(template, 'root', ''), 'lang', lang);
+  for (const field of RECIPIENT_FIELDS) {
+    html = fill(html, field, escapeQuotes(escapeHtml(recipient[field])));
+  }
+  return html;
+}
+
+/**
+ * What every recipient gets, encrypted with the key of the recipient alone
+ * and listed by the identifier of that key: an envelope with the content key
+ * (60 bytes: nonce, encrypted key and tag), and the recipient page.
+ *
+ * @param {Buffer} contentKey - The content key of the build.
+ * @param {Encryption} encryption - The master secret and the recipients.
+ * @param {(string|null)} template - The recipient template, or null when the site has no recipient page.
+ * @param {string} lang - The language of the site.
+ * @returns {{envelopes: Object<string, string>, welcomes: Object<string, string>}} The envelopes and the
+ *   recipient pages, in base64url, by identifier.
+ */
+function sealForRecipients(contentKey, encryption, template, lang) {
+  const sealed = { envelopes: {}, welcomes: {} };
+  for (const recipient of encryption.recipients) {
+    const key = recipientKey(encryption.secret, recipient.mail);
+    const id = envelopeId(key);
+    sealed.envelopes[id] = encryptData(key, contentKey).toString('base64url');
+    if (template !== null) {
+      sealed.welcomes[id] = encryptData(key, Buffer.from(recipientPage(template, recipient, lang))).toString('base64url');
+    }
+  }
+  return sealed;
+}
+
+// ---------------------------------------------------------------------------
+// Encrypted sites: the loader, which runs in the browser
+// ---------------------------------------------------------------------------
+//
+// The functions of this section are written into every encrypted page, as the
+// source of its script (Function.prototype.toString). They reach the browser
+// only through their parameter `browser`, the window of the page, and use
+// nothing else of this file, so the tests run them in Node with a simulated
+// window and Node's Web Crypto API, which is the same as the browser's.
+
+/**
+ * The value of one character of a binary string: a byte. Runs in the browser.
+ *
+ * @param {string} character - One character.
+ * @returns {number} The code of the character.
+ */
+function characterCode(character) {
+  return character.charCodeAt(0);
+}
+
+/**
+ * The bytes of a text in base64url, the alphabet of the key in a link. Runs in the browser.
+ *
+ * @param {Window} browser - The window of the page.
+ * @param {string} text - Base64url text, without padding.
+ * @returns {Uint8Array} The bytes.
+ * @throws {Error} When the text is not base64url.
+ */
+function decodeBase64Url(browser, text) {
+  return Uint8Array.from(browser.atob(text.replace(/-/g, '+').replace(/_/g, '/')), characterCode);
+}
+
+/**
+ * A few bytes as base64url text without padding. Runs in the browser.
+ *
+ * @param {Window} browser - The window of the page.
+ * @param {Uint8Array} bytes - The bytes; they are passed as the arguments of one call, so only a few.
+ * @returns {string} The text.
+ */
+function encodeBase64Url(browser, bytes) {
+  return browser.btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * The key in the link of the page (`#key=…`). The key leaves the address bar
+ * at once, so that copying the address does not share it, and is kept in the
+ * browser (`localStorage`) with the moment the link was opened, so that the
+ * links between the pages work, also in a new tab and on a later visit, for
+ * 30 days. Opening the link again starts the 30 days again. Runs in the browser.
+ *
+ * @param {Window} browser - The window of the page.
+ * @returns {string} The key in base64url, or an empty string when the link holds none.
+ */
+function keyFromLink(browser) {
+  const link = /^#key=([\w-]+)$/.exec(browser.location.hash);
+  if (link === null) {
+    return '';
+  }
+  browser.history.replaceState(null, '', browser.location.pathname + browser.location.search);
+  try {
+    browser.localStorage.setItem('generator.js key', String(browser.Date.now()) + ' ' + link[1]);
+  } catch (error) {
+    // Storage is switched off: the key opens this page only.
+  }
+  return link[1];
+}
+
+/**
+ * The key kept in the browser by an earlier page of the site, for 30 days
+ * from the moment its link was opened; reading pages does not extend them. A
+ * key that is older, or kept without its moment (by the version before), is
+ * forgotten: it is removed, and the visitor sees the public page, as without a
+ * key. Runs in the browser.
+ *
+ * @param {Window} browser - The window of the page.
+ * @returns {string} The key in base64url, or an empty string when none is kept.
+ */
+function keptKey(browser) {
+  try {
+    const kept = /^(\d+) ([\w-]+)$/.exec(browser.localStorage.getItem('generator.js key'));
+    if (kept !== null && browser.Date.now() - Number(kept[1]) <= 30 * 24 * 60 * 60 * 1000) {
+      return kept[2];
+    }
+    browser.localStorage.removeItem('generator.js key');
+  } catch (error) {
+    // Storage is switched off, so no key was kept.
+  }
+  return '';
+}
+
+/**
+ * Decrypt data made by encryptData. Runs in the browser.
+ *
+ * @param {Window} browser - The window of the page.
+ * @param {CryptoKey} key - The AES-GCM key.
+ * @param {Uint8Array} data - The 12-byte nonce, the ciphertext and the 16-byte tag.
+ * @returns {Promise<Uint8Array>} The plain data; rejected when the key does not fit or the data was changed.
+ */
+async function decryptData(browser, key, data) {
+  const plain = await browser.crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.subarray(0, 12) }, key, data.subarray(12));
+  return new Uint8Array(plain);
+}
+
+/**
+ * Open the envelope of the visitor's key: find it by the identifier of the
+ * key, and decrypt the content key in it. Runs in the browser.
+ *
+ * @param {Window} browser - The window of the page.
+ * @param {string} keyText - The key in base64url.
+ * @param {Object<string, string>} envelopes - The envelopes in base64url, by identifier.
+ * @returns {Promise<{id: string, visitorKey: CryptoKey, contentKey: CryptoKey}>} The identifier of the key, the
+ *   key of the visitor and the content key; rejected when no envelope belongs to the key.
+ */
+async function openEnvelope(browser, keyText, envelopes) {
+  const keyBytes = decodeBase64Url(browser, keyText);
+  const digest = new Uint8Array(await browser.crypto.subtle.digest('SHA-256', keyBytes));
+  const id = encodeBase64Url(browser, digest.subarray(0, 8));
+  if (!Object.prototype.hasOwnProperty.call(envelopes, id)) {
+    throw new Error('No envelope belongs to the key.');
+  }
+  const visitorKey = await browser.crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['decrypt']);
+  const contentKeyBytes = await decryptData(browser, visitorKey, decodeBase64Url(browser, envelopes[id]));
+  return {
+    id: id,
+    visitorKey: visitorKey,
+    contentKey: await browser.crypto.subtle.importKey('raw', contentKeyBytes, 'AES-GCM', false, ['decrypt']),
+  };
+}
+
+/**
+ * Fetch and decrypt a file the page refers to, and give the decrypted copy an
+ * address of its own (a blob URL). Other sites are never fetched, pages
+ * (`.html` and folders) are left to their own loader, and a file that does
+ * not decrypt keeps its address. Runs in the browser.
+ *
+ * @param {Window} browser - The window of the page.
+ * @param {CryptoKey} contentKey - The content key.
+ * @param {string} reference - The value of a `src` or `href` attribute.
+ * @returns {Promise<string>} The blob URL, or an empty string when the reference stays as it is.
+ */
+async function decryptReference(browser, contentKey, reference) {
+  try {
+    const url = new browser.URL(reference, browser.location.href);
+    if (url.origin !== browser.location.origin || /(\.html|\/)$/.test(url.pathname)) {
+      return '';
+    }
+    const response = await browser.fetch(url.href);
+    const data = await decryptData(browser, contentKey, new Uint8Array(await response.arrayBuffer()));
+    let type = response.headers.get('Content-Type');
+    if (type === null) {
+      type = '';
+    }
+    return browser.URL.createObjectURL(new browser.Blob([data], { type: type }));
+  } catch (error) {
+    return '';
+  }
+}
+
+/**
+ * Point one `src` or `href` attribute at the decrypted copy of its file, when
+ * there is one. Runs in the browser, as the replacer of String#replace.
+ *
+ * @param {Map<string, string>} replacements - The blob URL, or an empty string, per reference.
+ * @param {string} match - The attribute: a space, the name, `=` and the quoted value.
+ * @param {string} prefix - The space, the name and `=`.
+ * @param {string} quoted - The value with its quotes.
+ * @returns {string} The attribute, pointing at the decrypted copy, or unchanged.
+ */
+function replaceReference(replacements, match, prefix, quoted) {
+  const url = replacements.get(quoted.slice(1, -1));
+  if (url === '') {
+    return match;
+  }
+  return prefix + quoted[0] + url + quoted[0];
+}
+
+/**
+ * Decrypt the files the page refers to with `src` or `href`, all at the same
+ * time, and point the page at the decrypted copies. Runs in the browser.
+ *
+ * @param {Window} browser - The window of the page.
+ * @param {CryptoKey} contentKey - The content key.
+ * @param {string} html - The decrypted page.
+ * @returns {Promise<string>} The page, with blob URLs in place of the references to encrypted files.
+ */
+async function decryptReferences(browser, contentKey, html) {
+  const pattern = /(\s(?:src|href)\s*=\s*)("[^"]*"|'[^']*')/gi;
+  const replacements = new Map();
+  for (const match of html.matchAll(pattern)) {
+    const reference = match[2].slice(1, -1);
+    if (!replacements.has(reference)) {
+      replacements.set(reference, decryptReference(browser, contentKey, reference));
+    }
+  }
+  for (const entry of replacements) {
+    replacements.set(entry[0], await entry[1]);
+  }
+  return html.replace(pattern, replaceReference.bind(null, replacements));
+}
+
+/**
+ * Show the page for the visitor's key, in place of the visible page: on an
+ * encrypted page, the page itself; on the public page, the recipient page of
+ * the visitor. The page and the files it refers to are decrypted, and the
+ * document is replaced with the page. While that happens, the visible page is
+ * hidden, so that a recipient does not see it flash. Without a key, or with a
+ * key that opens no envelope, the visible page stays. Runs in the browser:
+ * every encrypted page and the public page call it with their data.
+ *
+ * @param {Window} browser - The window of the page.
+ * @param {LoaderData} data - The envelopes, the recipient pages and the encrypted page.
+ * @returns {Promise<void>} Resolves when the page is shown, or the visible page stays.
+ */
+async function loadEncryptedPage(browser, data) {
+  try {
+    let key = keyFromLink(browser);
+    if (key === '') {
+      key = keptKey(browser);
+    }
+    if (key === '') {
+      return;
+    }
+    browser.document.documentElement.hidden = true;
+    const keys = await openEnvelope(browser, key, data.envelopes);
+    let encrypted = data.page;
+    let pageKey = keys.contentKey;
+    if (Object.prototype.hasOwnProperty.call(data.welcomes, keys.id)) {
+      encrypted = data.welcomes[keys.id];
+      pageKey = keys.visitorKey;
+    }
+    // The public page holds no page of its own: without a recipient page, nothing decrypts, and the public page stays.
+    const page = await decryptData(browser, pageKey, decodeBase64Url(browser, encrypted));
+    const html = await decryptReferences(browser, keys.contentKey, new browser.TextDecoder().decode(page));
+    browser.document.open();
+    browser.document.write(html);
+    browser.document.close();
+  } catch (error) {
+    browser.document.documentElement.hidden = false;
+  }
+}
+
+/**
+ * The functions of the loader, in the order in which they are written into a page.
+ * @type {Array<Function>}
+ */
+const LOADER_FUNCTIONS = [
+  characterCode,
+  decodeBase64Url,
+  encodeBase64Url,
+  keyFromLink,
+  keptKey,
+  decryptData,
+  openEnvelope,
+  decryptReference,
+  replaceReference,
+  decryptReferences,
+  loadEncryptedPage,
+];
+
+// ---------------------------------------------------------------------------
+// Encrypted sites: the build
+// ---------------------------------------------------------------------------
+
+/**
+ * The script of a page of an encrypted site: the functions of the loader, and
+ * the call that shows the page. The script holds no address, so it makes no
+ * request of its own, and nothing in it can close the `<script>` element
+ * early: the data is base64url.
+ *
+ * @param {LoaderData} data - The envelopes, the recipient pages and the encrypted page.
+ * @returns {string} The `<script>` element.
+ */
+function loaderScript(data) {
+  const sources = [];
+  for (const loaderFunction of LOADER_FUNCTIONS) {
+    sources.push(loaderFunction.toString());
+  }
+  return [
+    '<script>',
+    '(function () {',
+    "'use strict';",
+    sources.join('\n'),
+    'return loadEncryptedPage(window, ' + JSON.stringify(data) + ');',
+    '})();',
+    '</script>',
+  ].join('\n');
+}
+
+/**
+ * Put lines into a page right after the start tag of its head.
+ *
+ * @param {string} html - The page, with a head.
+ * @param {string} lines - The lines to put in.
+ * @returns {string} The page with the lines.
+ */
+function insertAfterHeadStart(html, lines) {
+  const head = HEAD_START.exec(html);
+  const end = head.index + head[0].length;
+  return html.slice(0, end) + '\n' + lines + html.slice(end);
+}
+
+/**
+ * Put lines into a page right before the end tag of its body.
+ *
+ * @param {string} html - The page, with `</body>`.
+ * @param {string} lines - The lines to put in.
+ * @returns {string} The page with the lines.
+ */
+function insertBeforeBodyEnd(html, lines) {
+  const end = html.lastIndexOf('</body>');
+  return html.slice(0, end) + lines + '\n' + html.slice(end);
+}
+
+/**
+ * The language of the site: the default language, or the first language of a multilingual site.
+ *
+ * @param {Settings} settings - Build settings.
+ * @returns {string} The language code.
+ */
+function siteLanguage(settings) {
+  if (settings.languages === null) {
+    return settings.defaultLang;
+  }
+  return settings.languages[0].code;
+}
+
+/**
+ * The folders of the languages in the build directory, relative to it.
+ *
+ * @param {Settings} settings - Build settings.
+ * @returns {Array<string>} `[""]` for a site in one language; the path of every language of a multilingual site.
+ */
+function languageFolders(settings) {
+  if (settings.languages === null) {
+    return [''];
+  }
+  const folders = [];
+  for (const language of settings.languages) {
+    folders.push(language.path);
+  }
+  return folders;
+}
+
+/**
+ * Read the public pages of the build: the page of the public template at the
+ * top of the build directory and, in a multilingual site, in the folder of
+ * every language. They are published as they are built, and each is the
+ * visible page of the encrypted pages of its folder. Without a public page,
+ * the visible page of every encrypted page is an empty page.
+ *
+ * @param {Settings} settings - Build settings.
+ * @param {(Exception|null)} exception - The public template, or null.
+ * @returns {PublicPages} The visible pages by folder, and the public pages.
+ * @throws {Error} When the public page was not built at the top of the build directory, or has no head or no `</body>`.
+ */
+function readPublicPages(settings, exception) {
+  const publics = { shells: new Map(), files: new Set() };
+  if (exception === null) {
+    publics.shells.set(settings.buildDir, EMPTY_PAGE);
+    return publics;
+  }
+  for (const folder of languageFolders(settings)) {
+    const file = path.join(settings.buildDir, folder, exception.name);
+    if (fs.existsSync(file)) {
+      const html = fs.readFileSync(file, 'utf8');
+      if (!HEAD_START.test(html) || !html.includes('</body>')) {
+        throw new Error('The public page ' + exception.name + ' needs <head> and </body>: the encrypted pages are put into it.');
+      }
+      publics.shells.set(path.dirname(file), html);
+      publics.files.add(file);
+    }
+  }
+  if (!publics.shells.has(settings.buildDir)) {
+    throw new Error(
+      'The public page ' + exception.name + ' was not built: generator.yaml names it public, but the build has no ' +
+        exception.name + ' at the top of the site.'
+    );
+  }
+  return publics;
+}
+
+/**
+ * The encrypted form of a page: the visible page of its folder (the public
+ * page, or the empty page), with the page encrypted, the envelopes and the
+ * loader put before `</body>`. A `<base>` points the links of the visible page
+ * at its own folder, and search engines are asked not to index the page.
+ *
+ * @param {Buffer} page - The page as built.
+ * @param {string} file - Where the page is written.
+ * @param {EncryptionContext} context - The content key, the envelopes and the public pages.
+ * @returns {string} The encrypted page.
+ */
+function encryptedPage(page, file, context) {
+  let folder = path.dirname(file);
+  while (!context.publics.shells.has(folder)) {
+    folder = path.dirname(folder);
+  }
+  let head = '<meta name="robots" content="noindex">';
+  const base = rootOf(file, folder);
+  if (base !== '') {
+    head = '<base href="' + base + '">\n' + head;
+  }
+  const data = { envelopes: context.envelopes, welcomes: {}, page: encryptData(context.contentKey, page).toString('base64url') };
+  return insertBeforeBodyEnd(insertAfterHeadStart(context.publics.shells.get(folder), head), loaderScript(data));
+}
+
+/**
+ * Encrypt the files of a directory of the build, recursively: an HTML page
+ * becomes its encrypted form, every other file its encrypted bytes. The public
+ * pages stay as they are built, and so do style.css and fonts/ at the top of
+ * the build directory.
+ *
+ * @param {string} directory - The directory.
+ * @param {boolean} top - Whether the directory is the build directory itself.
+ * @param {EncryptionContext} context - The content key, the envelopes and the public pages.
+ * @param {EncryptionStats} stats - Counters, updated for every file.
+ * @returns {void}
+ */
+function encryptDirectory(directory, top, context, stats) {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const file = path.join(directory, entry.name);
+    if ((top && PLAIN_FILES.includes(entry.name)) || context.publics.files.has(file)) {
+      continue;
+    }
+    if (entry.isDirectory()) {
+      encryptDirectory(file, false, context, stats);
+    } else if (entry.name.endsWith('.html')) {
+      fs.writeFileSync(file, encryptedPage(fs.readFileSync(file), file, context));
+      stats.pages += 1;
+    } else {
+      fs.writeFileSync(file, encryptData(context.contentKey, fs.readFileSync(file)));
+      stats.files += 1;
+    }
+  }
+}
+
+/**
+ * Encrypt the built site with a fresh content key, following the exceptions
+ * of generator.yaml: the public page stays as built and gets the loader and
+ * the recipient pages, every other page and file is encrypted. When anything
+ * goes wrong, the build directory is deleted, so that no plain or
+ * half-encrypted site is left to be published. The log names numbers only,
+ * never a name, a mail address, a key or a link.
+ *
+ * @param {Settings} settings - Build settings.
+ * @param {Encryption} encryption - The master secret, the recipients and the exceptions.
+ * @returns {void}
+ * @throws {Error} When the public page cannot be used or a file of the build directory cannot be encrypted.
+ */
+function encryptBuild(settings, encryption) {
+  const lang = siteLanguage(settings);
+  const publicPage = exceptionOf(encryption.exceptions, 'public');
+  const welcomePage = exceptionOf(encryption.exceptions, 'recipient');
+  let template = null;
+  if (welcomePage !== null) {
+    template = fs.readFileSync(path.join(settings.templatesDir, welcomePage.name), 'utf8');
+    // Checked with the names of the fields in place of the fields, so that no recipient can reach the log.
+    const fieldNames = {};
+    for (const field of RECIPIENT_FIELDS) {
+      fieldNames[field] = field;
+    }
+    reportLeftovers(recipientPage(template, fieldNames, lang), welcomePage.name, settings.logger);
+  }
+  const contentKey = crypto.randomBytes(32);
+  const sealed = sealForRecipients(contentKey, encryption, template, lang);
+  const stats = { pages: 0, files: 0 };
+  let publics = null;
+  try {
+    publics = readPublicPages(settings, publicPage);
+    encryptDirectory(settings.buildDir, true, { contentKey: contentKey, envelopes: sealed.envelopes, publics: publics }, stats);
+    if (publicPage !== null) {
+      fs.writeFileSync(
+        path.join(settings.buildDir, publicPage.name),
+        insertBeforeBodyEnd(publics.shells.get(settings.buildDir), loaderScript({ envelopes: sealed.envelopes, welcomes: sealed.welcomes, page: '' }))
+      );
+    }
+  } catch (error) {
+    fs.rmSync(settings.buildDir, { recursive: true, force: true });
+    throw error;
+  }
+  settings.logger.log(
+    'Encrypted ' + String(stats.pages) + ' page(s) and ' + String(stats.files) + ' other file(s) for ' +
+      String(encryption.recipients.length) + ' recipient(s); ' + String(publics.files.size) +
+      ' public page(s), style.css and fonts/ stay plain.'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Encrypted sites: the links of the recipients
+// ---------------------------------------------------------------------------
+
+/**
+ * The personal link of every recipient of an encrypted site. Without a page,
+ * the link is the invitation: it opens the address of the site, the public
+ * page, which shows the recipient page. With a page, such as `home.html` for
+ * a newsletter, the link opens that page directly. The links are never part
+ * of a build: run this on your own computer, with the master secret in the
+ * environment.
+ *
+ * @param {SiteOptions} [options] - `rootDir`, `templatesDir`, `siteUrl` and `environment` are used.
+ * @param {string} [page] - The page the links open, relative to the site, such as `home.html`; none for the invitation.
+ * @returns {Array<RecipientLink>} One link per recipient, in the order of generator.yaml.
+ * @throws {Error} When the site is not encrypted, generator.yaml or the master secret cannot be
+ *   used, or the address of the site is missing.
+ */
+function recipientLinks(options, page) {
+  const settings = resolveOptions(options);
+  const encryption = readEncryption(settings);
+  if (encryption === null) {
+    throw new Error('The site in ' + settings.rootDir + ' is not encrypted: it has no ' + SITE_SETTINGS_FILE + ' that says "encrypted: true".');
+  }
+  if (settings.siteUrl === '') {
+    throw new Error('The links need the address of the site: set SITE_URL, or pass siteUrl.');
+  }
+  let address = settings.siteUrl + '/';
+  if (page !== undefined) {
+    address += encodeURI(page.replace(/^\/+/, ''));
+  }
+  const links = [];
+  for (const recipient of encryption.recipients) {
+    links.push({
+      name: recipient.name,
+      family: recipient.family,
+      mail: recipient.mail,
+      link: address + '#key=' + recipientKey(encryption.secret, recipient.mail).toString('base64url'),
+    });
+  }
+  return links;
+}
+
+/**
+ * Command line entry point for the site in the current directory: without
+ * arguments it builds the site; with `--links` it prints the invitation link
+ * of every recipient of an encrypted site, and with `--links <page>` the links
+ * that open that page, and builds nothing. An error is printed once: an error
+ * that the generator printed already is not printed again.
+ *
+ * @param {Array<string>} argv - Command line arguments after the script name.
+ * @param {Object<string, (string|undefined)>} environment - Environment variables; `SITE_URL` sets the site URL,
+ *   `GENERATOR_SECRET` holds the master secret of an encrypted site.
  * @param {Logger} logger - Where messages go.
  * @returns {number} Exit code: 0 on success, 1 on error.
  */
-function runCli(environment, logger) {
+function runCli(argv, environment, logger) {
+  const options = { rootDir: process.cwd(), siteUrl: environment.SITE_URL, environment: environment, logger: logger };
   try {
-    generateSite({ rootDir: process.cwd(), siteUrl: environment.SITE_URL, logger: logger });
+    if (argv.length === 0) {
+      generateSite(options);
+    } else if (argv[0] === '--links' && argv.length <= 2) {
+      for (const recipient of recipientLinks(options, argv[1])) {
+        logger.log(recipient.name + ' ' + recipient.family + ' <' + recipient.mail + '>: ' + recipient.link);
+      }
+    } else {
+      throw new Error(
+        'Unknown argument(s) ' + argv.join(' ') + ': run without arguments to build the site, with --links to print ' +
+          'the invitation links of the recipients, or with --links <page> to print their links to a page.'
+      );
+    }
   } catch (error) {
-    logger.error('Error: ' + error.message);
+    if (error.printed !== true) {
+      logger.error('Error: ' + error.message);
+    }
     return 1;
   }
   return 0;
 }
 
 if (require.main === module) {
-  process.exitCode = runCli(process.env, console);
+  process.exitCode = runCli(process.argv.slice(2), process.env, console);
 }
 
 module.exports = {
+  LOADER_FUNCTIONS: LOADER_FUNCTIONS,
   MIN_IMAGE_HEIGHT: MIN_IMAGE_HEIGHT,
   MIN_IMAGE_WIDTH: MIN_IMAGE_WIDTH,
   absoluteUrl: absoluteUrl,
+  addException: addException,
+  alarmText: alarmText,
   alternateLinks: alternateLinks,
   articleOutput: articleOutput,
   assertSafeBuildDir: assertSafeBuildDir,
+  assertSettingsForSecret: assertSettingsForSecret,
+  buildSite: buildSite,
+  characterCode: characterCode,
   checkLanguages: checkLanguages,
+  checkRecipients: checkRecipients,
   checkTemplates: checkTemplates,
   closeList: closeList,
   collectArticles: collectArticles,
@@ -2536,7 +3691,18 @@ module.exports = {
   compareSections: compareSections,
   copyDirectory: copyDirectory,
   createFootnotes: createFootnotes,
+  decodeBase64Url: decodeBase64Url,
+  decryptData: decryptData,
+  decryptReference: decryptReference,
+  decryptReferences: decryptReferences,
   emphasis: emphasis,
+  encodeBase64Url: encodeBase64Url,
+  encryptBuild: encryptBuild,
+  encryptData: encryptData,
+  encryptDirectory: encryptDirectory,
+  encryptedPage: encryptedPage,
+  envelopeId: envelopeId,
+  exceptionOf: exceptionOf,
   escapeHtml: escapeHtml,
   escapeQuotes: escapeQuotes,
   exifOrientationSegment: exifOrientationSegment,
@@ -2558,6 +3724,8 @@ module.exports = {
   getImageDimensions: getImageDimensions,
   getImageSize: getImageSize,
   getJpegInfo: getJpegInfo,
+  insertAfterHeadStart: insertAfterHeadStart,
+  insertBeforeBodyEnd: insertBeforeBodyEnd,
   groupSortKey: groupSortKey,
   inline: inline,
   isExternalUrl: isExternalUrl,
@@ -2565,31 +3733,43 @@ module.exports = {
   isPng: isPng,
   isStandaloneJpegMarker: isStandaloneJpegMarker,
   isStartOfFrameMarker: isStartOfFrameMarker,
+  keyFromLink: keyFromLink,
+  keptKey: keptKey,
   languageDir: languageDir,
+  languageFolders: languageFolders,
   languageLabel: languageLabel,
   languageRedirectScript: languageRedirectScript,
   languageSwitch: languageSwitch,
+  loadEncryptedPage: loadEncryptedPage,
   loadTemplates: loadTemplates,
   loadTexts: loadTexts,
+  loaderScript: loaderScript,
   markdownToHtml: markdownToHtml,
   multilingualTableOfContents: multilingualTableOfContents,
   normalizeNewlines: normalizeNewlines,
   noFootnotes: noFootnotes,
   notFoundPage: notFoundPage,
+  openEnvelope: openEnvelope,
   orderValue: orderValue,
   parseArticleSource: parseArticleSource,
   parseFrontmatter: parseFrontmatter,
   parseLanguageFileName: parseLanguageFileName,
   parseMarkdown: parseMarkdown,
   parseOrder: parseOrder,
+  parseSiteSettings: parseSiteSettings,
   parseTranslationSource: parseTranslationSource,
   planMultilingual: planMultilingual,
   prepareBuildDirectory: prepareBuildDirectory,
   readArticle: readArticle,
+  readEncryption: readEncryption,
+  readPublicPages: readPublicPages,
   readExifOrientation: readExifOrientation,
   readJpegLayout: readJpegLayout,
   readUInt16: readUInt16,
   readUInt32: readUInt32,
+  recipientKey: recipientKey,
+  recipientLinks: recipientLinks,
+  recipientPage: recipientPage,
   referenceFootnote: referenceFootnote,
   relativeUrl: relativeUrl,
   renderArticle: renderArticle,
@@ -2597,12 +3777,20 @@ module.exports = {
   renderImage: renderImage,
   renderIndex: renderIndex,
   renderMarkdown: renderMarkdown,
+  replaceReference: replaceReference,
   reportBuild: reportBuild,
   reportCollection: reportCollection,
+  reportLeftovers: reportLeftovers,
   resolveOptions: resolveOptions,
+  rootOf: rootOf,
   runCli: runCli,
+  sealForRecipients: sealForRecipients,
   sectionSortKey: sectionSortKey,
   sectionText: sectionText,
+  setRecipientField: setRecipientField,
+  settingsError: settingsError,
+  settingsValue: settingsValue,
+  siteLanguage: siteLanguage,
   smallestOrder: smallestOrder,
   socialImage: socialImage,
   stripJpegMetadata: stripJpegMetadata,
