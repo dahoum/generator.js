@@ -454,6 +454,81 @@ async function technologySite() {
 test('simulator: the technology site shows the welcome page, then the home page and every article, also in a new tab', technologySite);
 
 /**
+ * The technology site with a dated article, in a section of its own, with a photo, a PDF and the list of the dated articles.
+ *
+ * @returns {string} The site's root directory.
+ */
+function makeDatedTechnologySite() {
+  const root = makeTechnologySite();
+  const template = fs.readFileSync(path.join(root, 'templates', 'article.html'), 'utf8');
+  fixtures.writeFiles(root, {
+    'templates/article.html': template.replace('{{content}}', '<time datetime="{{dateIso}}">{{date}}</time>\n{{content}}\n<ul>{{dated:updates}}</ul>'),
+    'content/updates/2026/12/06/weekly-update/README.md':
+      '---\ncategory: Updates\ntitle: Weekly Update\nupdated: 2026-12-08\n---\n![A photo](images/photo.png)\n[The report](pdfs/report.pdf)\n',
+    'content/updates/2026/12/06/weekly-update/images/photo.png': fixtures.metadataPng(),
+    'content/updates/2026/12/06/weekly-update/pdfs/report.pdf': '%PDF-1.4 weekly',
+    'content/updates/2026/11/04/weekly-update/README.md': '---\ncategory: Updates\ntitle: Older Update\n---\nBefore.\n',
+  });
+  return root;
+}
+
+/**
+ * Dated pages are encrypted like every other page: with the key, the page shows as built, with its list, photo and PDF.
+ *
+ * @returns {Promise<void>} Resolves when the checks are done.
+ */
+async function datedSite() {
+  const builds = buildTwice(makeDatedTechnologySite, undefined, ['index.html']);
+  assert.ok(await assertEncryptedSite(builds) > 12);
+  const page = fs.readFileSync(path.join(builds.plain, 'updates', '2026', '12', '06', 'weekly-update.html'), 'utf8');
+  assert.ok(page.includes('<time datetime="2026-12-06">6 December 2026</time>'));
+  assert.ok(page.includes('href="weekly-update.html">Weekly Update</a>'));
+  const storage = new Map();
+  await openPage(builds.encrypted, keyHash(SECRET, RECIPIENTS[0]), storage);
+  const opened = await openPage(builds.encrypted, 'updates/2026/12/06/weekly-update.html', storage);
+  await assertShowsPlainPage(opened, builds.plain, 'updates/2026/12/06/weekly-update.html');
+  assert.ok(fs.readFileSync(path.join(builds.encrypted, 'updates', '2026', '12', '06', 'weekly-update.html'), 'utf8').includes('<base href="../../../../">'));
+  assert.strictEqual(fs.readFileSync(path.join(builds.encrypted, 'updates', '2026', '12', '06', 'weekly-update.html'), 'utf8').includes('Weekly Update'), false);
+}
+test('simulator: dated pages are encrypted like every other page', datedSite);
+
+/**
+ * A bilingual site with a dated article, encrypted.
+ *
+ * @returns {string} The site's root directory.
+ */
+function makeDatedBilingualSite() {
+  const root = makeBilingualSite();
+  const template = fs.readFileSync(path.join(root, 'templates', 'article.html'), 'utf8');
+  fixtures.writeFiles(root, {
+    'templates/article.html': template.replace('{{content}}', '{{content}}<time datetime="{{dateIso}}">{{date}}</time><ul>{{dated:news}}</ul>'),
+    'content/news/de-neuigkeiten.md': '---\ntitle: Neuigkeiten\n---\n',
+    'content/news/en-news.md': '---\ntitle: News\n---\n',
+    'content/news/2026/12/06/weekly/de-woche.md': '---\ntitle: Woche\nimage: images/p.jpg\n---\nDiese Woche. [PDF](pdfs/a.pdf)',
+    'content/news/2026/12/06/weekly/en-week.md': '---\ntitle: Week\nimage: images/p.jpg\n---\nThis week. [PDF](pdfs/a.pdf)',
+    'content/news/2026/12/06/weekly/images/p.jpg': fixtures.cameraJpeg(6),
+    'content/news/2026/12/06/weekly/pdfs/a.pdf': '%PDF week',
+  });
+  return root;
+}
+
+/**
+ * Dated pages of a bilingual site are encrypted, in every language.
+ *
+ * @returns {Promise<void>} Resolves when the checks are done.
+ */
+async function datedBilingualSite() {
+  const languages = [{ code: 'de', path: '' }, { code: 'en', path: 'english' }];
+  const builds = buildTwice(makeDatedBilingualSite, languages, ['index.html', 'english/index.html']);
+  assert.ok(await assertEncryptedSite(builds) > 5);
+  const english = fs.readFileSync(path.join(builds.plain, 'english', 'news', '2026', '12', '06', 'week.html'), 'utf8');
+  assert.ok(english.includes('<time datetime="2026-12-06">6 December 2026</time>'));
+  const german = fs.readFileSync(path.join(builds.plain, 'neuigkeiten', '2026', '12', '06', 'woche.html'), 'utf8');
+  assert.ok(german.includes('<time datetime="2026-12-06">6. Dezember 2026</time>'));
+}
+test('simulator: dated pages of a bilingual site are encrypted in every language', datedBilingualSite);
+
+/**
  * Each recipient sees their own welcome page; a key kept in the browser shows it again on the public page; a link to a page opens the page directly.
  *
  * @returns {Promise<void>} Resolves when the checks are done.

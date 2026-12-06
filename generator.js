@@ -226,6 +226,22 @@ const HEAD_START = /<head(?:\s[^>]*)?>/i;
  * @property {(Array<Language>|null)} languages - Languages of a multilingual site, or null.
  * @property {Object<string, (string|undefined)>} environment - Environment variables.
  * @property {boolean} terminal - Whether error messages go to a terminal.
+ * @property {Map<string, DatedSection>} dated - The sections of the content directory with their dated articles, by
+ *   section folder; filled by the build once the articles are known, and used for `{{dated:section}}`.
+ */
+
+/**
+ * @typedef {Object} DatedEntry
+ * @property {string} date - The date of the article from its path, `yyyy-mm-dd`.
+ * @property {string} title - Title of the article.
+ * @property {string} file - Where the page of the article is written.
+ * @property {string} lang - Language of the page in a multilingual site; an empty string in a single-language site, where the entry is for every language.
+ */
+
+/**
+ * @typedef {Object} DatedSection
+ * @property {Array<DatedEntry>} entries - The dated articles, newest first.
+ * @property {Array<string>} undated - The folders of the published undated articles of the section, as `content/section/article/`.
  */
 
 /**
@@ -238,6 +254,8 @@ const HEAD_START = /<head(?:\s[^>]*)?>/i;
  * @property {string} lang - Language code, or an empty string for the default.
  * @property {(number|null)} order - Position in the table of contents, or null.
  * @property {boolean} toc - Whether the article is listed in the table of contents.
+ * @property {string} date - The date from the path of a dated article, `yyyy-mm-dd`, or an empty string for an undated article.
+ * @property {string} updated - The day the article was last corrected (`updated:` in the frontmatter), `yyyy-mm-dd`, or an empty string.
  * @property {string} body - Markdown body.
  * @property {string} filePath - Path of the Markdown file.
  * @property {boolean} [home] - Multilingual sites: whether the article is the home article of its language (`home: true`).
@@ -1264,6 +1282,377 @@ function parseOrder(text) {
 }
 
 /**
+ * Whether a year is a leap year of the Gregorian calendar.
+ *
+ * @param {number} year - The year.
+ * @returns {boolean} True for 2024 and 2000, false for 2023 and 1900.
+ */
+function isLeapYear(year) {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
+/**
+ * How many days a month has.
+ *
+ * @param {number} year - The year, for February.
+ * @param {number} month - The month, 1 to 12.
+ * @returns {number} 28 to 31.
+ */
+function daysInMonth(year, month) {
+  if (month === 2) {
+    if (isLeapYear(year)) {
+      return 29;
+    }
+    return 28;
+  }
+  if (month === 4 || month === 6 || month === 9 || month === 11) {
+    return 30;
+  }
+  return 31;
+}
+
+/**
+ * Whether three numbers are a real date of the calendar.
+ *
+ * @param {number} year - The year.
+ * @param {number} month - The month, 1 to 12.
+ * @param {number} day - The day of the month.
+ * @returns {boolean} False for month 13, for day 0 and for 30 February.
+ */
+function isCalendarDate(year, month, day) {
+  return month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
+}
+
+/**
+ * Parse the `updated:` field: the day an article was last corrected.
+ *
+ * @param {string} text - Field value; empty when the field is absent.
+ * @param {string} filePath - The file, named in the error.
+ * @returns {string} The date as written, `yyyy-mm-dd`, or an empty string when there is none.
+ * @throws {Error} When the value is not a real date written as `yyyy-mm-dd`.
+ */
+function parseUpdated(text, filePath) {
+  if (text === '') {
+    return '';
+  }
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match === null || !isCalendarDate(Number(match[1]), Number(match[2]), Number(match[3]))) {
+    throw new Error(filePath + ': updated: "' + text + '" is not a date. Write updated: yyyy-mm-dd, for example updated: 2026-12-06.');
+  }
+  return text;
+}
+
+/**
+ * A path in the content directory as the errors name it: `content/updates/2026/`.
+ *
+ * @param {string} contentDir - Content directory.
+ * @param {string} target - A file or folder in the content directory.
+ * @returns {string} The name of the content directory and the path in it, with forward slashes, without a slash at the end.
+ */
+function contentPath(contentDir, target) {
+  return path.basename(contentDir) + '/' + toPosix(path.relative(contentDir, target), path.sep);
+}
+
+/**
+ * The error for a path of dated content that does not fit the structure.
+ *
+ * @param {string} contentDir - Content directory.
+ * @param {string} target - The file or folder, named in the error.
+ * @returns {Error} The error.
+ */
+function datedStructureError(contentDir, target) {
+  return new Error(
+    'Dated content: ' + contentPath(contentDir, target) + ' does not fit ' + path.basename(contentDir) +
+      '/<section>/<yyyy>/<mm>/<dd>/<article>/<file>.md. A folder of four digits directly under a section starts a date: ' +
+      'a month of two digits, a day of two digits and an article folder follow.'
+  );
+}
+
+/**
+ * The date of a dated folder, checked against the calendar.
+ *
+ * @param {string} contentDir - Content directory.
+ * @param {string} dayDir - The folder of the day, `content/<section>/<yyyy>/<mm>/<dd>`.
+ * @param {Array<string>} parts - The year, the month and the day, as written in the folders.
+ * @returns {string} The date, `yyyy-mm-dd`.
+ * @throws {Error} Naming the folder, when the three are not a real date.
+ */
+function datedFolderDate(contentDir, dayDir, parts) {
+  if (!isCalendarDate(Number(parts[0]), Number(parts[1]), Number(parts[2]))) {
+    throw new Error('Dated content: ' + contentPath(contentDir, dayDir) + '/ is not a calendar date.');
+  }
+  return parts.join('-');
+}
+
+/**
+ * The date of a Markdown file from its path, for a single-language site:
+ * `content/<section>/<yyyy>/<mm>/<dd>/<article>/<file>.md` is dated, a folder of
+ * exactly four digits directly under the section starts the date.
+ *
+ * @param {string} contentDir - Content directory.
+ * @param {string} filePath - The Markdown file.
+ * @returns {string} The date, `yyyy-mm-dd`, or an empty string for an undated file.
+ * @throws {Error} When a folder of four digits under a section does not lead to a real date and an article folder.
+ */
+function datedPathDate(contentDir, filePath) {
+  const parts = path.relative(contentDir, filePath).split(path.sep);
+  if (!/^\d{4}$/.test(parts[1])) {
+    return '';
+  }
+  if (parts.length !== 6 || !/^\d{2}$/.test(parts[2]) || !/^\d{2}$/.test(parts[3])) {
+    throw datedStructureError(contentDir, filePath);
+  }
+  return datedFolderDate(contentDir, path.join(contentDir, parts[0], parts[1], parts[2], parts[3]), [parts[1], parts[2], parts[3]]);
+}
+
+/**
+ * The folders of dated content in a folder: the months of a year, the days of
+ * a month, or the articles of a day.
+ *
+ * @param {string} contentDir - Content directory.
+ * @param {string} directory - The folder of the year, of the month or of the day.
+ * @param {RegExp} pattern - What the name of a folder must look like.
+ * @returns {Array<string>} The names of the folders, sorted.
+ * @throws {Error} When a folder does not look like the pattern, or a Markdown file stands in the folder.
+ */
+function datedFolders(contentDir, directory, pattern) {
+  const names = [];
+  for (const name of fs.readdirSync(directory).sort()) {
+    const entry = path.join(directory, name);
+    if (fs.statSync(entry).isDirectory()) {
+      if (!pattern.test(name)) {
+        throw datedStructureError(contentDir, entry);
+      }
+      names.push(name);
+    } else if (name.endsWith('.md')) {
+      throw datedStructureError(contentDir, entry);
+    }
+  }
+  return names;
+}
+
+/**
+ * The article folders of a section in dated content: every folder of
+ * `<section>/<yyyy>/<mm>/<dd>/` with its date.
+ *
+ * @param {string} contentDir - Content directory.
+ * @param {string} sectionDir - The section folder.
+ * @param {string} year - The folder of the year, four digits, directly under the section.
+ * @returns {Array<{date: string, name: string, dir: string, path: string}>} The article folders in the order of their
+ *   dates, with the date, the name of the folder, the folder and the date as a path (`2026/12/06`).
+ * @throws {Error} When the folders do not fit the structure or a date is not real.
+ */
+function datedArticleFolders(contentDir, sectionDir, year) {
+  const found = [];
+  const yearDir = path.join(sectionDir, year);
+  for (const month of datedFolders(contentDir, yearDir, /^\d{2}$/)) {
+    const monthDir = path.join(yearDir, month);
+    for (const day of datedFolders(contentDir, monthDir, /^\d{2}$/)) {
+      const dayDir = path.join(monthDir, day);
+      const date = datedFolderDate(contentDir, dayDir, [year, month, day]);
+      for (const name of datedFolders(contentDir, dayDir, /./)) {
+        found.push({ date: date, name: name, dir: path.join(dayDir, name), path: [year, month, day].join('/') });
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The folders of a date as part of a path: `2026-12-06` is `2026/12/06`.
+ *
+ * @param {string} date - The date, `yyyy-mm-dd`, or an empty string.
+ * @returns {string} The folders, or an empty string for no date.
+ */
+function dateFolders(date) {
+  return date.split('-').join('/');
+}
+
+/**
+ * The locale for the dates of a language: English is written the British way,
+ * `6 December 2026`.
+ *
+ * @param {string} lang - Language code of the page.
+ * @returns {string} The locale.
+ */
+function dateLocale(lang) {
+  if (lang === 'en') {
+    return 'en-GB';
+  }
+  return lang;
+}
+
+/**
+ * A date formatter for a language. A code that is not a language falls back to British English.
+ *
+ * @param {string} lang - Language code of the page.
+ * @param {Object<string, string>} options - Options of Intl.DateTimeFormat, without the time zone.
+ * @returns {Intl.DateTimeFormat} The formatter, set to UTC so that the day never shifts.
+ */
+function dateFormatter(lang, options) {
+  const settings = Object.assign({ timeZone: 'UTC' }, options);
+  try {
+    return new Intl.DateTimeFormat([dateLocale(lang), 'en-GB'], settings);
+  } catch (error) {
+    return new Intl.DateTimeFormat('en-GB', settings);
+  }
+}
+
+/**
+ * A date as text for readers.
+ *
+ * @param {string} date - The date, `yyyy-mm-dd`.
+ * @param {string} lang - Language code of the page.
+ * @returns {string} For English `6 December 2026`, for German `6. Dezember 2026`.
+ */
+function displayDate(date, lang) {
+  return dateFormatter(lang, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(date));
+}
+
+/**
+ * Fill the placeholders of a date field of the article template, or remove
+ * the template lines that hold them when the article has no such date.
+ *
+ * @param {string} html - The article template, partly filled.
+ * @param {string} name - `date` or `updated`: the placeholders are `{{name}}`, the text, and `{{nameIso}}`, `yyyy-mm-dd`.
+ * @param {string} date - The date, `yyyy-mm-dd`, or an empty string.
+ * @param {string} lang - Language code of the page.
+ * @returns {string} The template with the placeholders filled, or without their lines.
+ */
+function fillDateFields(html, name, date, lang) {
+  if (date === '') {
+    return html.replace(new RegExp('^[^\\n]*{{' + name + '(?:Iso)?}}[^\\n]*\\n?', 'gm'), '');
+  }
+  return fill(fill(html, name, displayDate(date, lang)), name + 'Iso', date);
+}
+
+/**
+ * The list of dated articles of a section: the `<li>` elements for the `<ul>`
+ * of the template, newest first, with a heading `<li>` for every year.
+ *
+ * @param {string} name - Section folder, as written in `{{dated:name}}`.
+ * @param {string} pageFile - Where the page with the placeholder is written.
+ * @param {string} lang - Language of that page.
+ * @param {Settings} settings - Build settings, with the dated sections.
+ * @returns {string} HTML, one `<li>` per line; empty for a section without dated articles.
+ * @throws {Error} When the section does not exist or holds undated articles.
+ */
+function datedListHtml(name, pageFile, lang, settings) {
+  const section = settings.dated.get(name);
+  const folder = path.basename(settings.contentDir) + '/' + name + '/';
+  if (section === undefined) {
+    throw new Error('The list ' + name + ' expects dated content; ' + folder + ' is not a section of the site.');
+  }
+  if (section.undated.length > 0) {
+    throw new Error('The list ' + name + ' expects dated content; ' + section.undated[0] + ' is undated.');
+  }
+  const monthNames = dateFormatter(lang, { month: 'short' });
+  const lines = [];
+  let year;
+  for (const entry of section.entries) {
+    if (entry.lang !== '' && entry.lang !== lang) {
+      continue;
+    }
+    if (entry.date.slice(0, 4) !== year) {
+      year = entry.date.slice(0, 4);
+      lines.push('<li class="home-updates-year">' + year + '</li>');
+    }
+    lines.push(
+      '<li class="home-update"><time class="home-update-date" datetime="' + entry.date + '">' +
+        '<span class="home-update-month">' + monthNames.format(new Date(entry.date)) + '</span>' +
+        '<span class="home-update-day">' + String(Number(entry.date.slice(8))) + '</span></time>' +
+        '<a class="home-update-name" href="' + relativeUrl(path.dirname(pageFile), entry.file) + '">' + entry.title + '</a></li>'
+    );
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Fill every `{{dated:section}}` of a page with the list of the dated articles of the section.
+ *
+ * @param {string} html - The page.
+ * @param {string} pageFile - Where the page is written.
+ * @param {string} lang - Language of the page.
+ * @param {Settings} settings - Build settings, with the dated sections.
+ * @returns {string} The page with the lists filled in.
+ * @throws {Error} When a list names a section that does not exist or holds undated articles.
+ */
+function fillDatedLists(html, pageFile, lang, settings) {
+  /**
+   * The list for one placeholder.
+   *
+   * @param {string} match - The placeholder.
+   * @param {string} name - The section after `dated:`.
+   * @returns {string} The list.
+   */
+  function list(match, name) {
+    return datedListHtml(name, pageFile, lang, settings);
+  }
+  return html.replace(/{{dated:([^{}]+)}}/g, list);
+}
+
+/**
+ * Put the dated entries in the order of a list: the newest first, the same day by file.
+ *
+ * @param {DatedEntry} first - One entry.
+ * @param {DatedEntry} second - Another entry.
+ * @returns {number} Negative, zero or positive, as Array#sort expects.
+ */
+function compareDatedEntries(first, second) {
+  if (first.date > second.date) {
+    return -1;
+  }
+  if (first.date < second.date) {
+    return 1;
+  }
+  if (first.file < second.file) {
+    return -1;
+  }
+  if (first.file > second.file) {
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * The sections of a single-language site with their dated and undated articles.
+ *
+ * @param {Array<Article>} articles - The published articles.
+ * @param {Settings} settings - Build settings.
+ * @returns {Map<string, DatedSection>} Every folder of the content directory, by name.
+ */
+function datedSectionsOfArticles(articles, settings) {
+  const sections = new Map();
+  for (const name of fs.readdirSync(settings.contentDir).sort()) {
+    if (fs.statSync(path.join(settings.contentDir, name)).isDirectory()) {
+      sections.set(name, { entries: [], undated: [] });
+    }
+  }
+  for (const article of articles) {
+    const location = articleOutput(article, settings.contentDir);
+    const parts = path.relative(settings.contentDir, article.filePath).split(path.sep);
+    if (parts.length < 2) {
+      continue;
+    }
+    const section = sections.get(parts[0]);
+    if (article.date === '') {
+      section.undated.push(contentPath(settings.contentDir, location.articleDir) + '/');
+    } else {
+      section.entries.push({
+        date: article.date,
+        title: article.title,
+        file: path.join(settings.buildDir, location.relativeDir, location.folderName + '.html'),
+        lang: '',
+      });
+    }
+  }
+  for (const section of sections.values()) {
+    section.entries.sort(compareDatedEntries);
+  }
+  return sections;
+}
+
+/**
  * Turn the source of a Markdown file into an article.
  *
  * @param {string} source - File contents.
@@ -1307,6 +1696,8 @@ function parseArticleSource(source, filePath) {
       lang: fieldOrEmpty(fields, 'lang'),
       order: parseOrder(fieldOrEmpty(fields, 'order')),
       toc: fieldOrEmpty(fields, 'toc') !== 'false',
+      date: '',
+      updated: parseUpdated(fieldOrEmpty(fields, 'updated'), filePath),
       body: body,
       filePath: filePath,
     },
@@ -1393,6 +1784,7 @@ function compareArticles(first, second) {
  *
  * @param {string} contentDir - Content directory.
  * @returns {ArticleCollection} Publishable articles (sorted), drafts and skipped files.
+ * @throws {Error} When dated content does not fit its structure, a date is not real, or `updated:` is not a date.
  */
 function collectArticles(contentDir) {
   const collection = { articles: [], drafts: [], skipped: [] };
@@ -1409,8 +1801,10 @@ function collectArticles(contentDir) {
       if (fs.statSync(filePath).isDirectory()) {
         visit(filePath);
       } else if (name.endsWith('.md')) {
+        const date = datedPathDate(contentDir, filePath);
         const result = readArticle(filePath);
         if (result.article !== null) {
+          result.article.date = date;
           collection.articles.push(result.article);
         } else if (result.draft) {
           collection.drafts.push(filePath);
@@ -1548,6 +1942,7 @@ function resolveOptions(options) {
     languages: null,
     environment: process.env,
     terminal: Boolean(process.stderr.isTTY),
+    dated: new Map(),
   };
   for (const name of ['contentDir', 'templatesDir', 'buildDir', 'stripImageMetadata', 'defaultLang', 'logger', 'homeDir', 'environment', 'terminal']) {
     if (given[name] !== undefined) {
@@ -1724,7 +2119,8 @@ function renderIndex(articles, settings, templates) {
       break;
     }
   }
-  return finishPage(html, path.join(settings.buildDir, 'index.html'), settings, templates.footer);
+  const indexFile = path.join(settings.buildDir, 'index.html');
+  return finishPage(fillDatedLists(html, indexFile, settings.defaultLang, settings), indexFile, settings, templates.footer);
 }
 
 /**
@@ -1785,7 +2181,7 @@ function renderArticle(article, settings, templates) {
     indexFile: path.join(settings.buildDir, 'index.html'),
   };
   const html = fillArticleTemplate(templates.article, article, target, settings);
-  return { file: file, html: finishPage(html, file, settings, templates.footer) };
+  return { file: file, html: finishPage(fillDatedLists(html, file, lang, settings), file, settings, templates.footer) };
 }
 
 /**
@@ -1828,6 +2224,9 @@ function fillArticleTemplate(template, article, target, settings) {
     html = html.replace(/^\s*<p class="article-explanation">{{explanation}}<\/p>\s*$/gm, '');
     html = html.replace(/^\s*<meta (property|name)="(og|twitter):description"[^>]*>\s*$/gm, '');
   }
+
+  html = fillDateFields(html, 'date', article.date, target.lang);
+  html = fillDateFields(html, 'updated', article.updated, target.lang);
 
   return fill(html, 'content', renderMarkdown(article.body, outputDir, target.articleDir));
 }
@@ -1970,6 +2369,7 @@ function buildSite(settings) {
     return null;
   }
 
+  settings.dated = datedSectionsOfArticles(collection.articles, settings);
   const stats = prepareBuildDirectory(settings);
   const templates = loadTemplates(settings.templatesDir);
   fs.writeFileSync(path.join(settings.buildDir, 'index.html'), renderIndex(collection.articles, settings, templates));
@@ -2007,7 +2407,8 @@ function buildSite(settings) {
 /**
  * @typedef {Object} ArticleGroup
  * @property {string} id - `<section folder>/<article folder>`, the same in all languages.
- * @property {string} folder - Name of the article folder (for sorting).
+ * @property {string} folder - Name of the article folder (for sorting); `yyyy/mm/dd/<article folder>` for dated content.
+ * @property {string} date - The date from the path, `yyyy-mm-dd`, or an empty string for an undated article.
  * @property {string} sourceDir - The article folder in the content directory.
  * @property {Map<string, Article>} translations - Article per language code.
  */
@@ -2124,6 +2525,8 @@ function parseTranslationSource(source, filePath, lang) {
       order: parseOrder(fieldOrEmpty(fields, 'order')),
       toc: fieldOrEmpty(fields, 'toc') !== 'false',
       home: fieldOrEmpty(fields, 'home') === 'true',
+      date: '',
+      updated: parseUpdated(fieldOrEmpty(fields, 'updated'), filePath),
       body: body,
       filePath: filePath,
     },
@@ -2219,25 +2622,70 @@ function compareGroups(first, second) {
 }
 
 /**
+ * Note a Markdown file whose name has no configured language prefix.
+ *
+ * @param {MultilingualCollection} collection - The collection, which gets the skipped file.
+ * @param {Array<string>} codes - Configured language codes.
+ * @param {string} file - The file.
+ * @returns {void}
+ */
+function skipUnnamedFile(collection, codes, file) {
+  collection.skipped.push({ file: file, reason: 'file name does not start with a language code (' + codes.join('-, ') + '-)' });
+}
+
+/**
+ * Read the translations of one article folder of a multilingual site, and add
+ * the article to its section when it has one.
+ *
+ * @param {MultilingualCollection} collection - The collection, which gets drafts and skipped files.
+ * @param {Array<string>} codes - Configured language codes.
+ * @param {Section} section - The section of the article.
+ * @param {{id: string, folder: string, date: string, dir: string}} folder - The article folder: its id, its name for sorting, its date
+ *   (or an empty string) and where it is.
+ * @returns {void}
+ * @throws {Error} When `updated:` is not a date.
+ */
+function readArticleFolder(collection, codes, section, folder) {
+  const group = { id: folder.id, folder: folder.folder, date: folder.date, sourceDir: folder.dir, translations: new Map() };
+  for (const fileName of fs.readdirSync(group.sourceDir).sort()) {
+    if (!fileName.endsWith('.md')) {
+      continue;
+    }
+    const file = path.join(group.sourceDir, fileName);
+    const language = parseLanguageFileName(fileName, codes);
+    if (language === null) {
+      skipUnnamedFile(collection, codes, file);
+      continue;
+    }
+    const result = parseTranslationSource(fs.readFileSync(file, 'utf8'), file, language.lang);
+    if (result.article !== null) {
+      result.article.slug = language.slug;
+      result.article.date = group.date;
+      group.translations.set(language.lang, result.article);
+    } else if (result.draft) {
+      collection.drafts.push(file);
+    } else {
+      collection.skipped.push({ file: file, reason: result.skipReason });
+    }
+  }
+  if (group.translations.size > 0) {
+    section.groups.push(group);
+  }
+}
+
+/**
  * Read a multilingual content directory: `<section>/<lang>-<slug>.md` names a
- * section, `<section>/<article>/<lang>-<slug>.md` is one translation of an article.
+ * section, `<section>/<article>/<lang>-<slug>.md` is one translation of an
+ * article, and `<section>/<yyyy>/<mm>/<dd>/<article>/<lang>-<slug>.md` one
+ * translation of a dated article.
  *
  * @param {string} contentDir - Content directory.
  * @param {Array<string>} codes - Configured language codes.
  * @returns {MultilingualCollection} Sections with their articles, drafts and skipped files.
+ * @throws {Error} When dated content does not fit its structure, a date is not real, or `updated:` is not a date.
  */
 function collectMultilingual(contentDir, codes) {
   const collection = { sections: [], drafts: [], skipped: [] };
-
-  /**
-   * Note a Markdown file whose name has no configured language prefix.
-   *
-   * @param {string} file - The file.
-   * @returns {void}
-   */
-  function skipUnnamed(file) {
-    collection.skipped.push({ file: file, reason: 'file name does not start with a language code (' + codes.join('-, ') + '-)' });
-  }
 
   for (const sectionFolder of fs.readdirSync(contentDir).sort()) {
     const sectionDir = path.join(contentDir, sectionFolder);
@@ -2248,34 +2696,22 @@ function collectMultilingual(contentDir, codes) {
     for (const name of fs.readdirSync(sectionDir).sort()) {
       const entry = path.join(sectionDir, name);
       if (fs.statSync(entry).isDirectory()) {
-        const group = { id: path.join(sectionFolder, name), folder: name, sourceDir: entry, translations: new Map() };
-        for (const fileName of fs.readdirSync(entry).sort()) {
-          if (!fileName.endsWith('.md')) {
-            continue;
+        if (/^\d{4}$/.test(name)) {
+          for (const dated of datedArticleFolders(contentDir, sectionDir, name)) {
+            readArticleFolder(collection, codes, section, {
+              id: path.join(sectionFolder, dated.path, dated.name),
+              folder: path.join(dated.path, dated.name),
+              date: dated.date,
+              dir: dated.dir,
+            });
           }
-          const file = path.join(entry, fileName);
-          const language = parseLanguageFileName(fileName, codes);
-          if (language === null) {
-            skipUnnamed(file);
-            continue;
-          }
-          const result = parseTranslationSource(fs.readFileSync(file, 'utf8'), file, language.lang);
-          if (result.article !== null) {
-            result.article.slug = language.slug;
-            group.translations.set(language.lang, result.article);
-          } else if (result.draft) {
-            collection.drafts.push(file);
-          } else {
-            collection.skipped.push({ file: file, reason: result.skipReason });
-          }
-        }
-        if (group.translations.size > 0) {
-          section.groups.push(group);
+        } else {
+          readArticleFolder(collection, codes, section, { id: path.join(sectionFolder, name), folder: name, date: '', dir: entry });
         }
       } else if (name.endsWith('.md')) {
         const language = parseLanguageFileName(name, codes);
         if (language === null) {
-          skipUnnamed(entry);
+          skipUnnamedFile(collection, codes, entry);
           continue;
         }
         const source = normalizeNewlines(fs.readFileSync(entry, 'utf8'));
@@ -2343,7 +2779,7 @@ function planMultilingual(collection, settings) {
           });
           continue;
         }
-        const file = path.join(languageDir(settings, lang), section.names.get(lang).slug, article.slug + '.html');
+        const file = path.join(languageDir(settings, lang), section.names.get(lang).slug, dateFolders(group.date), article.slug + '.html');
         files.set(lang, file);
         plan.pages.push({ group: group, article: article, file: file });
       }
@@ -2603,6 +3039,7 @@ function finishMultilingualPage(html, page, context) {
     }
   }
   let result = fill(html, 'footer', context.templates.footer);
+  result = fillDatedLists(result, page.file, page.lang, settings);
   result = fillTexts(result, context.texts.get(page.lang));
   result = fillLinks(result, page.file, page.lang, context.plan.files);
   result = fill(result, 'languageSwitch', languageSwitch(page.file, page.lang, page.translations, settings.languages, context.texts));
@@ -2645,6 +3082,36 @@ function multilingualTableOfContents(collection, plan, lang, indexDir) {
 }
 
 /**
+ * The sections of a multilingual site with their dated and undated articles.
+ *
+ * @param {MultilingualCollection} collection - Sections and articles.
+ * @param {MultilingualPlan} plan - Page files.
+ * @param {Settings} settings - Build settings.
+ * @returns {Map<string, DatedSection>} Every section folder, by name; the entries are the pages of every language.
+ */
+function datedSectionsOfPlan(collection, plan, settings) {
+  const sections = new Map();
+  for (const section of collection.sections) {
+    const dated = { entries: [], undated: [] };
+    for (const group of section.groups) {
+      const files = plan.files.get(group.id);
+      if (group.date === '') {
+        if (files.size > 0) {
+          dated.undated.push(contentPath(settings.contentDir, group.sourceDir) + '/');
+        }
+        continue;
+      }
+      for (const page of files) {
+        dated.entries.push({ date: group.date, title: group.translations.get(page[0]).title, file: page[1], lang: page[0] });
+      }
+    }
+    dated.entries.sort(compareDatedEntries);
+    sections.set(section.folder, dated);
+  }
+  return sections;
+}
+
+/**
  * Build a multilingual site (see the `languages` option).
  *
  * @param {Settings} settings - Build settings with `languages`.
@@ -2666,6 +3133,7 @@ function generateMultilingualSite(settings) {
     settings.logger.log('No publishable .md files found in ' + settings.contentDir + '/');
     return null;
   }
+  settings.dated = datedSectionsOfPlan(collection, plan, settings);
 
   const stats = prepareBuildDirectory(settings);
   const templates = loadTemplates(settings.templatesDir);
@@ -3814,4 +4282,20 @@ module.exports = {
   stripJpegMetadata: stripJpegMetadata,
   stripPngMetadata: stripPngMetadata,
   toPosix: toPosix,
+  isLeapYear: isLeapYear,
+  daysInMonth: daysInMonth,
+  isCalendarDate: isCalendarDate,
+  parseUpdated: parseUpdated,
+  contentPath: contentPath,
+  datedPathDate: datedPathDate,
+  datedArticleFolders: datedArticleFolders,
+  dateFolders: dateFolders,
+  dateLocale: dateLocale,
+  dateFormatter: dateFormatter,
+  displayDate: displayDate,
+  fillDateFields: fillDateFields,
+  fillDatedLists: fillDatedLists,
+  compareDatedEntries: compareDatedEntries,
+  datedSectionsOfArticles: datedSectionsOfArticles,
+  datedSectionsOfPlan: datedSectionsOfPlan,
 };
