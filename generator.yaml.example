@@ -1,0 +1,16 @@
+# generator.yaml: copy this file to generator.yaml in the root directory of the site.
+# README.md, Encrypted sites, describes every setting.
+
+# true: the site is encrypted for the recipients below. false: the site is built plain.
+encrypted: true
+
+# Templates that are not encrypted with the content key of the site.
+exceptions:
+  index.html: public        # the page a visitor without a key sees
+  welcome.html: recipient   # filled and encrypted once per recipient
+
+# The people who may read the site: first name, family name and mail address.
+recipients:
+  - name: Ivor
+    family: Jüchtern
+    mail: ij@ivorjuechtern.de

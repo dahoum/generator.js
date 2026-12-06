@@ -236,7 +236,7 @@ Additional placeholders:
 
 A site can be published encrypted: its pages, images and PDFs can be read
 only through the personal link of a recipient. The site says so in
-`generator.yaml`, in its root directory (`rootDir`):
+`generator.yaml`, in its root directory (`rootDir`); `generator.yaml.example` in this repository is a copy to start from:
 
 ```yaml
 encrypted: true
