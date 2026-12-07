@@ -6,7 +6,6 @@ Open work on this repository, written so a later session can pick it up. An item
 
 Questions for the owner, asked one at a time (CLAUDE.md, Questions: one at a time). A question goes once it is resolved.
 
-3. **Dated articles in `{{categories}}`.** Should dated articles also appear in `{{categories}}`, or only in `{{dated:section}}`?
 4. **`category:`.** Should `category:` default to the section when an article has none?
 5. **Errors first.** Should generator.js list every error of the content before it touches the build directory?
 6. **"Sept".** Is "Sept" the short name of September in the dates, or "Sep"?
@@ -15,6 +14,7 @@ Questions for the owner, asked one at a time (CLAUDE.md, Questions: one at a tim
 
 Questions of this file that the owner answered, with the answer. What was decided stands in the code and in README.md.
 
+- **`{{categories}}` stays as built** (7 December 2026, 19:06 and 19:07, Thomas: "the articles on ivorjuechtern.de, they're not dated" … "One option is to have the encoded and not encoded sites built slightly differently. Like index on the encoded is this go away page, and index on the not encoded is the home of encoded. And the welcome page is only for the encoded users." Then: "Okay, next."): dated articles stay listed in `{{categories}}`, the table of contents of `index.html`; ivorjuechtern.de has no dated articles, and on an encrypted site `index.html` is the public page, without a table of contents, so each site differs through its own `generator.yaml` and templates.
 - **A four-digit folder is a year** (7 December 2026, 19:04, Thomas: "Yes, I doubt we will ever have a folder with 4 digits only. So if we need to be so artistic, we will put something else."): a folder of four digits under a section begins dated articles; an article folder is never four digits only.
 - **Every page of `templates/` is built** (7 December 2026, 18:38, Thomas: "Yes, capabilities is one side and then controller is the other. So on top left is capabilities, right is controller, and each of them has a list of articles without dates broken in sections. Capabilities in controller, and only updates on the home page has the list of the dated articles split into days and years. And on top one, the last one is on top as a focus."): generator.js builds every `.html` of `templates/` as a page, such as `home.html`, `capabilities.html` and `controller.html` of olivaenergy/technology; `article.html` and the recipient template stay templates. Capabilities and Controller each list undated articles, in sections; only the home page lists the dated articles, the Updates, by date, the newest on top as the focus.
 - **The key stays in the browser** (6 December 2026, 12:52, Thomas: "agree w you do it"): the loader keeps the key in `localStorage`, not in `sessionStorage`, so that a page opened in a new tab (Ctrl+click) has the key too. Anyone else at the same computer, in the same browser, can open the site too.
