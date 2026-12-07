@@ -50,8 +50,41 @@ lang: de                     # default: defaultLang
 order: 1                     # position in the table of contents (lowest first); otherwise sorted by folder name
 toc: false                   # hide from the table of contents
 draft: true                  # do not publish
+updated: 2026-12-08          # the day the article was last corrected, yyyy-mm-dd (see Dated content)
 ---
 ```
+
+### Dated content
+
+Content is dated or undated, in one structure. Undated content is as above:
+`content/<section>/<article>/<file>.md`. Dated content has the date in the path:
+
+```
+content/<section>/<yyyy>/<mm>/<dd>/<article>/<file>.md
+content/updates/2026/12/06/weekly-update/README.md   →   public/updates/2026/12/06/weekly-update.html
+```
+
+- A folder of exactly four digits directly under a section starts a date; the
+  month and the day are folders of two digits, and an article folder follows.
+  The date comes from the path only, and the section is the category (in a
+  single-language site the frontmatter still names the `category`).
+- The date must be a real date of the calendar (`2026/02/30` is not). A path
+  that does not fit the structure, or a date that does not exist, stops the build
+  with an error that names the path, for example
+  `Dated content: content/updates/2026/02/30/ is not a calendar date.`
+- A dated article is published under the same path below the section, so two
+  dated articles of the same name on different days never clash. Its `images/`
+  and `pdfs/` work as for undated articles (in a multilingual site they are published
+  under `/media/<section>/<yyyy>/<mm>/<dd>/<article>/`).
+- Language handling is the one of the layout: in a single-language site any
+  `.md` file of the article folder is published (for example `README.md`); in a
+  multilingual site `<lang>-<slug>.md` per language, a file without a language prefix is a note.
+  `{{link:section/yyyy/mm/dd/article}}` links to a dated article.
+- Dated articles are listed in `{{categories}}` like every other article
+  (`toc: false` hides one).
+- The frontmatter field `updated: yyyy-mm-dd` works on every article, dated or
+  undated: the day it was last corrected, written by hand. A value that is no
+  real date written that way stops the build and names the file.
 
 An article with `category: Home` fills `{{homeTitle}}`, `{{homeImage}}` and
 `{{homeParagraph1}}` … `{{homeParagraph4}}` in `index.html`.
@@ -61,6 +94,9 @@ An article with `category: Home` fills `{{homeTitle}}`, `{{homeImage}}` and
 | Placeholder | |
 |---|---|
 | `{{title}}`, `{{authors}}`, `{{explanation}}`, `{{image}}`, `{{content}}` | article fields (template lines for empty optional fields are removed) |
+| `{{date}}`, `{{dateIso}}` | the date of a dated article: as text in the language of the page (`6 December 2026`, German `6. Dezember 2026`, written by `Intl.DateTimeFormat`), and as `2026-12-06` for `<time datetime>` |
+| `{{updated}}`, `{{updatedIso}}` | the same for the `updated:` date |
+| `{{dated:section}}` | the list of the dated articles of a section (see below); in every template that is built with the page: `index.html` and `article.html`, not in `footer.html` |
 | `{{ogImage}}`, `{{ogImageWidth}}`, `{{ogImageHeight}}`, `{{ogUrl}}` | social-media tags |
 | `{{lang}}` | article language |
 | `{{logoHref}}` | link to the home page |
@@ -68,7 +104,47 @@ An article with `category: Home` fills `{{homeTitle}}`, `{{homeImage}}` and
 | `{{footer}}` | contents of `templates/footer.html` |
 | `{{root}}` | relative path from the page to the site root (`""`, `"../"`, …), usable in templates and the footer |
 
+A template line that holds `{{date}}` or `{{dateIso}}` is removed when the article has no date,
+and a line with `{{updated}}` or `{{updatedIso}}` when it has no `updated:`, like the lines of the other optional
+fields; so an undated article simply shows no date line, and there is no error. Write them on a line of their own:
+
+```html
+<time class="article-date" datetime="{{dateIso}}">{{date}}</time>
+<time class="article-updated" datetime="{{updatedIso}}">Corrected {{updated}}</time>
+```
+
 Placeholders left unfilled in the output are reported as warnings.
+
+### The list of dated articles
+
+`{{dated:updates}}` is replaced by the dated articles of the section folder `updates`, newest first (the
+same day by file name), as the `<li>` elements for a `<ul>` of the template, with a heading `<li>` for
+every year, and a link relative to the page. In a multilingual site the list holds the pages of the
+language of the page, with its month names; in a single-language site the language of the
+page (`defaultLang`, or the `lang:` of the article):
+
+```html
+<ul class="home-updates-list">
+{{dated:updates}}
+</ul>
+```
+
+becomes
+
+```html
+<ul class="home-updates-list">
+<li class="home-updates-year">2026</li>
+<li class="home-update"><time class="home-update-date" datetime="2026-12-06"><span class="home-update-month">Dec</span><span class="home-update-day">6</span></time><a class="home-update-name" href="updates/2026/12/06/weekly-update.html">Weekly Update</a></li>
+<li class="home-updates-year">2025</li>
+<li class="home-update">…</li>
+</ul>
+```
+
+- The month is the short month name of the language (`Dec`, German `Dez`), the day has no leading zero.
+- A section without dated articles gives an empty list.
+- The list expects dated content: when the section holds a published undated article, the build stops
+  with `The list updates expects dated content; content/updates/hardware/ is undated.` A name that is no
+  section folder of the content directory stops it too. Drafts, notes and files that are not published do not count.
 
 ## Markdown
 
@@ -160,7 +236,7 @@ Additional placeholders:
 
 A site can be published encrypted: its pages, images and PDFs can be read
 only through the personal link of a recipient. The site says so in
-`generator.yaml`, in its root directory (`rootDir`):
+`generator.yaml`, in its root directory (`rootDir`); `generator.yaml.example` in this repository is a copy to start from:
 
 ```yaml
 encrypted: true

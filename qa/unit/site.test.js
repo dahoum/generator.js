@@ -58,6 +58,8 @@ function articleIn(root, changes) {
       lang: '',
       order: null,
       toc: true,
+      date: '',
+      updated: '',
       body: 'Hello',
       filePath: path.join(root, 'content', 'cat', 'slug', 'slug.md'),
     },
@@ -210,6 +212,7 @@ function optionDefaults() {
     languages: null,
     environment: process.env,
     terminal: Boolean(process.stderr.isTTY),
+    dated: new Map(),
   });
   const fromCwd = generator.resolveOptions(undefined);
   assert.strictEqual(fromCwd.rootDir, process.cwd());
@@ -252,6 +255,7 @@ function optionOverrides() {
     languages: [{ code: 'de', path: '' }, { code: 'en', path: 'english' }],
     environment: { GENERATOR_SECRET: 'from the test' },
     terminal: process.stderr.isTTY !== true,
+    dated: new Map(),
   });
   assert.strictEqual(resolved.environment, environment);
   assert.strictEqual(generator.resolveOptions({ terminal: false }).terminal, false);

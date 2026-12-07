@@ -232,6 +232,8 @@ function translationSources() {
       order: 2,
       toc: false,
       home: true,
+      date: '',
+      updated: '',
       body: 'Body',
       filePath: '/c/x.md',
     },
