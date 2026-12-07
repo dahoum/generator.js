@@ -302,6 +302,62 @@ const INDEX_TEMPLATE = [
 ].join('\n');
 
 /**
+ * A copy of the public page of olivaenergy/technology (templates/index.html of
+ * the branch home-split, 6 December 2026): what everyone sees without an
+ * invitation, and the visible page around every encrypted page.
+ * @type {string}
+ */
+const PUBLIC_TEMPLATE = [
+  '<!DOCTYPE html>',
+  '<html lang="{{lang}}">',
+  '<head>',
+  '    <meta charset="UTF-8">',
+  '    <meta name="viewport" content="width=device-width, initial-scale=1.0">',
+  '    <title>Oliva Energy</title>',
+  '    <link rel="stylesheet" href="{{root}}style.css">',
+  '</head>',
+  '<!-- The public page at the address of the site, never encrypted (generator.yaml: index.html: public): what everyone sees',
+  '     without an invitation, also around every encrypted page until the key of a recipient opens it -->',
+  '<body class="welcome">',
+  '    <main class="welcome-page">',
+  '        <p class="welcome-notice welcome-notice-alone">This site is licensed only by invitation. Browsing this site without an invitation will break the license agreement, which may have legal consequences. Your IP address will be logged.</p>',
+  '        <p class="welcome-notice welcome-notice-alone">If you believe you should be invited, contact T.&nbsp;E.&nbsp;Shaw at <a href="mailto:t.e.shaw@olivaenergy.nl">t.e.shaw@olivaenergy.nl</a></p>',
+  '    </main>',
+  '</body>',
+  '</html>',
+  '',
+].join('\n');
+
+/**
+ * A copy of the welcome page of olivaenergy/technology (templates/welcome.html
+ * of the branch home-split, 6 December 2026): the recipient page, made once
+ * per recipient; its button leads to home.html.
+ * @type {string}
+ */
+const WELCOME_TEMPLATE = [
+  '<!DOCTYPE html>',
+  '<html lang="{{lang}}">',
+  '<head>',
+  '    <meta charset="UTF-8">',
+  '    <meta name="viewport" content="width=device-width, initial-scale=1.0">',
+  '    <title>Welcome, {{name}}!</title>',
+  '    <link rel="stylesheet" href="{{root}}style.css">',
+  '</head>',
+  '<!-- The welcome page of one recipient of generator.yaml (welcome.html: recipient): {{name}}, {{family}} and {{mail}} are the',
+  '     fields of the recipient; the page is encrypted with the key of that recipient alone -->',
+  '<body class="welcome">',
+  '    <main class="welcome-page">',
+  '        <h1 class="welcome-title">Welcome, {{name}}!</h1>',
+  '        <a class="article-back" href="{{root}}home.html">Click here to continue...</a>',
+  '        <p class="welcome-notice">If you are not {{name}} {{family}} w/ mail {{mail}}, please, leave now. This site is licensed only by invitation. If you are not {{name}} {{family}} and continue, you will break the license agreement, which may have legal consequences. Your IP address will be logged.</p>',
+  '        <p class="welcome-notice">If you believe you should be invited, contact T.&nbsp;E.&nbsp;Shaw at <a href="mailto:t.e.shaw@olivaenergy.nl">t.e.shaw@olivaenergy.nl</a></p>',
+  '    </main>',
+  '</body>',
+  '</html>',
+  '',
+].join('\n');
+
+/**
  * Create a complete example site in a temporary directory: templates, a
  * home article, two articles in a category, a draft and a file without
  * frontmatter.
@@ -338,7 +394,9 @@ module.exports = {
   ARTICLE_TEMPLATE: ARTICLE_TEMPLATE,
   INDEX_TEMPLATE: INDEX_TEMPLATE,
   PNG_SIGNATURE: PNG_SIGNATURE,
+  PUBLIC_TEMPLATE: PUBLIC_TEMPLATE,
   SCAN_AND_END: SCAN_AND_END,
+  WELCOME_TEMPLATE: WELCOME_TEMPLATE,
   cameraJpeg: cameraJpeg,
   cleanPng: cleanPng,
   exifSegment: exifSegment,

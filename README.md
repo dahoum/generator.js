@@ -26,8 +26,11 @@ Options (all optional):
 | `defaultLang` | `en` | Value of `{{lang}}` when an article has no `lang:`. |
 | `logger` | `console` | Object with `log`, `warn` and `error` functions that receives all messages. |
 | `homeDir` | your home directory | Never accepted as build directory (exists so tests can check this safely). |
+| `environment` | `process.env` | Environment variables; the master secret of an encrypted site is read from `GENERATOR_SECRET` (exists so tests can pass a secret). |
+| `terminal` | whether the standard error stream is a terminal | Whether error messages go to a terminal, which shows an alarm in red (exists so tests can check both). |
 
 It can also be run directly: `SITE_URL=https://example.com node node_modules/generator.js/generator.js`.
+With `--links` (or `--links <page>`), it builds nothing and prints the links of the recipients of an encrypted site (see [Encrypted sites](#encrypted-sites)).
 
 ## Content
 
@@ -153,6 +156,151 @@ Additional placeholders:
 | `{{text.key}}` | text from `templates/texts/<code>.json`, for example `{"imprint": "Impressum"}` |
 | `{{link:section/article}}` | link to that article (content folders) in the page's language |
 
+## Encrypted sites
+
+A site can be published encrypted: its pages, images and PDFs can be read
+only through the personal link of a recipient. The site says so in
+`generator.yaml`, in its root directory (`rootDir`):
+
+```yaml
+encrypted: true
+exceptions:
+  index.html: public
+  welcome.html: recipient
+recipients:
+  - name: Ivor
+    family: Jüchtern
+    mail: ij@ivorjuechtern.de
+```
+
+- Without `generator.yaml` (and without `GENERATOR_SECRET`, see below), or
+  with `encrypted: false`, the site is built plain, byte for byte as before.
+  The file must say `encrypted: true` or `encrypted: false`.
+- `recipients:` lists the people who may read the site. Each recipient has a
+  `name` (the first name), a `family` name and a `mail` address, all three
+  required. No name, family name or mail address appears unencrypted anywhere
+  in the published site.
+- `exceptions:` names templates of `templates/` that are not encrypted with
+  the content key of the site. Every page it does not name is encrypted.
+  - `public`: the page is published unencrypted, and it is the visible page
+    around every encrypted page: a visitor without a key sees it wherever they
+    land. At most one template is public; its page must be built at the top of
+    the site (today only `index.html` is) and must have `<head>` and
+    `</body>`. In a multilingual site, the home page of every language is
+    public, and each is the visible page of the pages of its language.
+  - `recipient`: the template is filled once per recipient, with `{{name}}`,
+    `{{family}}`, `{{mail}}`, `{{root}}` and `{{lang}}` (the language of the
+    site), and each copy is encrypted with the key of its recipient alone, so
+    that no other recipient can read it. The public page shows it to the
+    recipient whose key it receives: the welcome page, also on every later
+    visit to the address of the site, while the key is kept in the browser.
+    At most one template is a recipient page, and it needs a public page.
+  - Without exceptions, every page is encrypted, and the visible page is an
+    empty page.
+  - An unknown kind, a template that does not exist, or a second template of
+    the same kind stops the build with the line number.
+- The build needs the master secret in the environment variable
+  `GENERATOR_SECRET`, at least 32 characters, never in a file of the
+  repository. Make one with
+  `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`,
+  keep it in a password manager, and give it to the build settings of the
+  host. Use one secret per site.
+- A set `GENERATOR_SECRET` belongs to an encrypted site, so a build with the
+  secret set and without `generator.yaml` stops before it touches the build
+  directory: a lost `generator.yaml` must never publish an encrypted site
+  unencrypted. The message stands between two empty lines, in red on a
+  terminal; the log of a host is no terminal, and gets the same text without
+  colour codes, which would only show there as stray characters. A site that
+  is to be built plain says `encrypted: false`, or is built without the secret.
+
+The links:
+
+- The key of a recipient is HMAC-SHA-256 of the master secret and the mail
+  address in lower case, so a link keeps working from build to build while
+  the secret stays. Removing a recipient from `generator.yaml` closes their
+  links with the next build; changing the secret closes every link.
+- The invitation, `<siteUrl>/#key=<key>`, opens the public page at the address
+  of the site, which shows the welcome page of the recipient; its button leads
+  on, for example to `home.html`.
+- A link to a page, such as `<siteUrl>/home.html#key=<key>` in a newsletter,
+  opens that page directly, without the welcome page.
+- The links never appear in a build, because the build logs of a host may be
+  visible. Print them on your own computer, with the secret in the environment:
+
+  ```
+  SITE_URL=https://example.com GENERATOR_SECRET=… node node_modules/generator.js/generator.js --links
+  SITE_URL=https://example.com GENERATOR_SECRET=… node node_modules/generator.js/generator.js --links home.html
+  ```
+
+  This prints one line per recipient, `Ivor Jüchtern <ij@ivorjuechtern.de>: https://example.com/#key=…`.
+  From a script, `require('generator.js').recipientLinks({ rootDir: __dirname, siteUrl: 'https://example.com' }, 'home.html')`
+  returns `[{ name, family, mail, link }]`; without a page, the invitations.
+
+After the site is built, the build encrypts it:
+
+- It makes a fresh content key (AES-256-GCM) and, for every recipient, an
+  envelope: the content key encrypted with the key of the recipient (60
+  bytes: nonce, encrypted key, tag), and the recipient page encrypted with the
+  key of the recipient. Both are listed by the first 8 bytes of the SHA-256
+  of the key of the recipient, never by name or mail address.
+- Every page that is not public becomes the visible page of its folder, with
+  the page encrypted, the envelopes and a loader script put before `</body>`,
+  a `<base>` that points the links of the visible page at its own folder, and
+  `<meta name="robots" content="noindex">`.
+- The public page at the top of the site keeps its content and gets the
+  loader, the envelopes and the recipient pages.
+- Every other file is encrypted too (images, PDFs, icons), except `style.css`
+  and `fonts/`, which stay plain. Images are still stripped of their metadata
+  before they are encrypted.
+- The log names only how many pages and files were encrypted for how many
+  recipients.
+
+What the loader does in the browser, with the Web Crypto API:
+
+- It takes the key from the part of the link after `#`, which the browser
+  never sends to the host, removes it from the address bar at once, so that
+  copying the address does not share it, and keeps it in the browser
+  (`localStorage`) with the moment the link was opened, so that the links
+  between the pages work, also in a new tab (for example with Ctrl+click) and
+  on a later visit, for 30 days. Reading pages does not extend the 30 days;
+  opening the link again starts them again. After 30 days, the browser forgets
+  the key and the visitor sees the public page, as without a key. A key kept
+  by the version before, without its moment, counts as forgotten. The link
+  itself does not expire: it works until the recipient leaves `generator.yaml`
+  or the secret changes.
+- It opens the envelope of the key. On an encrypted page, it decrypts the
+  page; on the public page, the welcome page of the recipient. Before it shows
+  the page, it fetches and decrypts the files of the site that the page refers
+  to with `src` or `href`, and points the page at the decrypted copies (blob
+  URLs). It never fetches anything from another site. The visible page is
+  hidden meanwhile, so that a recipient does not see it flash.
+- Without a key, or with a key that opens no envelope, the visible page stays.
+
+Limits:
+
+- `style.css` stays plain, so it must not refer to images (`url(images/…)`):
+  they are encrypted and do not show. Fonts work. For the same reason, the
+  public page shows no images of the site.
+- Only `src` and `href` attributes are decrypted: not `srcset`, not
+  `style="background: url(…)"`.
+- A page shows after every file it refers to is decrypted, so a large PDF
+  linked from a page delays the page.
+- Without JavaScript, a visitor sees the visible page only. Scripts of the
+  public page run on every encrypted page too, before the loader.
+- The key stays in the browser for 30 days, or until the visitor clears the
+  data of the site in the browser: within those days, anyone else who uses
+  the same computer and the same browser can open the site too. A private
+  window forgets the key when it closes.
+- Whoever can change the published files can change the loader: the site is
+  as safe as the host and the build.
+
+`generator.yaml` is read by a small parser of its own (the generator has no
+dependencies): comment lines, `encrypted: true` or `false`, the map
+`exceptions:` and the list `recipients:`, indented with spaces; values may
+stand in double or single quotes. Anything else, an unknown setting, a
+recipient without name, family name or mail, or a mail address listed twice
+stops the build with the line number.
+
 ## Quality assurance
 
 Everything lives in `qa/` and is plain JavaScript on Node's built-in test
@@ -171,7 +319,8 @@ Layout:
 ```
 qa/
   unit/                 unit tests of generator.js, one file per area
-  helpers/              test data (hand-built JPEG/PNG files, example site) and the module loader
+  helpers/              test data (hand-built JPEG/PNG files, example site), the module loader, and a
+                        simulated browser for the loader of encrypted pages
   tools/                tokenizer, style checker, mutation operators and runner, with their own tests
   style.test.js         runs the style checker on every .js file
   equivalent-mutants.js documented mutants that no test can detect

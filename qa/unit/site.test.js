@@ -208,6 +208,8 @@ function optionDefaults() {
     logger: console,
     homeDir: os.homedir(),
     languages: null,
+    environment: process.env,
+    terminal: Boolean(process.stderr.isTTY),
   });
   const fromCwd = generator.resolveOptions(undefined);
   assert.strictEqual(fromCwd.rootDir, process.cwd());
@@ -222,32 +224,38 @@ test('resolveOptions fills in defaults', optionDefaults);
  */
 function optionOverrides() {
   const logger = fixtures.recordingLogger();
-  assert.deepStrictEqual(
-    generator.resolveOptions({
-      rootDir: '/r',
-      contentDir: '/c',
-      templatesDir: '/t',
-      buildDir: '/b',
-      siteUrl: 'https://example.com//',
-      stripImageMetadata: false,
-      defaultLang: 'de',
-      logger: logger,
-      homeDir: '/h',
-      languages: [{ code: 'de', path: '' }, { code: 'en', path: 'english' }],
-    }),
-    {
-      rootDir: '/r',
-      contentDir: '/c',
-      templatesDir: '/t',
-      buildDir: '/b',
-      siteUrl: 'https://example.com',
-      stripImageMetadata: false,
-      defaultLang: 'de',
-      logger: logger,
-      homeDir: '/h',
-      languages: [{ code: 'de', path: '' }, { code: 'en', path: 'english' }],
-    }
-  );
+  const environment = { GENERATOR_SECRET: 'from the test' };
+  const resolved = generator.resolveOptions({
+    rootDir: '/r',
+    contentDir: '/c',
+    templatesDir: '/t',
+    buildDir: '/b',
+    siteUrl: 'https://example.com//',
+    stripImageMetadata: false,
+    defaultLang: 'de',
+    logger: logger,
+    homeDir: '/h',
+    languages: [{ code: 'de', path: '' }, { code: 'en', path: 'english' }],
+    environment: environment,
+    terminal: process.stderr.isTTY !== true,
+  });
+  assert.deepStrictEqual(resolved, {
+    rootDir: '/r',
+    contentDir: '/c',
+    templatesDir: '/t',
+    buildDir: '/b',
+    siteUrl: 'https://example.com',
+    stripImageMetadata: false,
+    defaultLang: 'de',
+    logger: logger,
+    homeDir: '/h',
+    languages: [{ code: 'de', path: '' }, { code: 'en', path: 'english' }],
+    environment: { GENERATOR_SECRET: 'from the test' },
+    terminal: process.stderr.isTTY !== true,
+  });
+  assert.strictEqual(resolved.environment, environment);
+  assert.strictEqual(generator.resolveOptions({ terminal: false }).terminal, false);
+  assert.strictEqual(generator.resolveOptions({ terminal: true }).terminal, true);
   assert.strictEqual(generator.resolveOptions({ siteUrl: 'https://a.b/c' }).siteUrl, 'https://a.b/c');
 }
 test('resolveOptions applies every option', optionOverrides);
@@ -783,11 +791,12 @@ function commandLineFunction() {
      * @returns {number} The exit code.
      */
     function run() {
-      return generator.runCli({ SITE_URL: 'https://cli.example' }, logger);
+      return generator.runCli([], { SITE_URL: 'https://cli.example' }, logger);
     }
   );
   assert.strictEqual(code, 0);
   assert.ok(built(root, 'cat/a-first.html').includes('content="https://cli.example/cat/a-first.html"'));
+  assert.deepStrictEqual(logger.errors, []);
 
   const withoutUrl = fixtures.makeSite();
   const quietLogger = fixtures.recordingLogger();
@@ -798,7 +807,7 @@ function commandLineFunction() {
      * @returns {number} The exit code.
      */
     function run() {
-      return generator.runCli({}, quietLogger);
+      return generator.runCli([], {}, quietLogger);
     }
   );
   assert.ok(built(withoutUrl, 'cat/a-first.html').includes('content="/cat/a-first.html"'));
@@ -812,13 +821,44 @@ function commandLineFunction() {
      * @returns {number} The exit code.
      */
     function run() {
-      return generator.runCli({}, errorLogger);
+      return generator.runCli([], {}, errorLogger);
     }
   );
   assert.strictEqual(failed, 1);
   assert.deepStrictEqual(errorLogger.errors, ["Error: Template 'index.html' not found in " + path.join(fs.realpathSync(empty), 'templates') + '/']);
 }
 test('runCli returns an exit code and passes SITE_URL', commandLineFunction);
+
+/**
+ * runCli builds nothing for arguments it does not know, not even for --links with more than one page.
+ *
+ * @returns {void}
+ */
+function commandLineArguments() {
+  const cases = [['--link'], ['--links', 'a.html', 'b.html'], ['build'], ['home.html', '--links']];
+  for (const argv of cases) {
+    const root = fixtures.makeSite();
+    const logger = fixtures.recordingLogger();
+    const code = inDirectory(root,
+      /**
+       * Run the command line function with the arguments of the case.
+       *
+       * @returns {number} The exit code.
+       */
+      function run() {
+        return generator.runCli(argv, { SITE_URL: 'https://cli.example' }, logger);
+      }
+    );
+    assert.strictEqual(code, 1);
+    assert.deepStrictEqual(logger.errors, [
+      'Error: Unknown argument(s) ' + argv.join(' ') + ': run without arguments to build the site, with --links to print ' +
+        'the invitation links of the recipients, or with --links <page> to print their links to a page.',
+    ]);
+    assert.deepStrictEqual(logger.logs, []);
+    assert.strictEqual(fs.existsSync(path.join(root, 'public')), false);
+  }
+}
+test('runCli refuses unknown arguments and builds nothing', commandLineArguments);
 
 /**
  * Running the file with node builds the site and sets the exit code.
