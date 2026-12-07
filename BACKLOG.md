@@ -6,7 +6,6 @@ Open work on this repository, written so a later session can pick it up. An item
 
 Questions for the owner, asked one at a time (CLAUDE.md, Questions: one at a time). A question goes once it is resolved.
 
-1. **Every page of `templates/`.** Should generator.js build every `.html` of `templates/` as a page, such as `home.html` and `capabilities.html` of olivaenergy/technology? Today generator.js builds only `index.html` and the articles. Recommendation: yes; `article.html` and the recipient templates (`welcome.html`) stay templates.
 2. **Four-digit folders.** Are four-digit folders under a section reserved for dates, so that an article folder never has four digits?
 3. **Dated articles in `{{categories}}`.** Should dated articles also appear in `{{categories}}`, or only in `{{dated:section}}`?
 4. **`category:`.** Should `category:` default to the section when an article has none?
@@ -17,6 +16,7 @@ Questions for the owner, asked one at a time (CLAUDE.md, Questions: one at a tim
 
 Questions of this file that the owner answered, with the answer. What was decided stands in the code and in README.md.
 
+- **Every page of `templates/` is built** (7 December 2026, 18:38, Thomas: "Yes, capabilities is one side and then controller is the other. So on top left is capabilities, right is controller, and each of them has a list of articles without dates broken in sections. Capabilities in controller, and only updates on the home page has the list of the dated articles split into days and years. And on top one, the last one is on top as a focus."): generator.js builds every `.html` of `templates/` as a page, such as `home.html`, `capabilities.html` and `controller.html` of olivaenergy/technology; `article.html` and the recipient template stay templates. Capabilities and Controller each list undated articles, in sections; only the home page lists the dated articles, the Updates, by date, the newest on top as the focus.
 - **The key stays in the browser** (6 December 2026, 12:52, Thomas: "agree w you do it"): the loader keeps the key in `localStorage`, not in `sessionStorage`, so that a page opened in a new tab (Ctrl+click) has the key too. Anyone else at the same computer, in the same browser, can open the site too.
 - **The secret without generator.yaml stops the build** (6 December 2026, 12:53, Thomas: "refuse in red with empty line before snd after"): when `GENERATOR_SECRET` is set and the site has no `generator.yaml`, the build stops before it touches the build directory. The message stands between two empty lines, in red on a terminal, and without colour codes in the log of a host.
 - **The welcome page comes again** (6 December 2026, 12:56, Thomas: "yes"): on the public page, a recipient whose key is kept sees the welcome page again, for example through the back button of an article; every button back leads to `home.html`.
