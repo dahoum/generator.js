@@ -6,13 +6,13 @@ Open work on this repository, written so a later session can pick it up. An item
 
 Questions for the owner, asked one at a time (CLAUDE.md, Questions: one at a time). A question goes once it is resolved.
 
-5. **Errors first.** Should generator.js list every error of the content before it touches the build directory?
 6. **"Sept".** Is "Sept" the short name of September in the dates, or "Sep"?
 
 ## Decisions
 
 Questions of this file that the owner answered, with the answer. What was decided stands in the code and in README.md.
 
+- **Stop on the first error** (7 December 2026, 19:09, Thomas: "Stop on first error. Stop. It's very simple. Stop on first error."): generator.js reads the content before it touches the build directory, and stops on the first error, which names its file.
 - **The section is the default category** (7 December 2026, 19:08, Thomas: "Okay, so the section folder becomes category if there is no category in the front matter. Like the front matter can overwrite"): an article without `category:` takes the section folder as its category; a `category:` in the frontmatter overrides the section.
 - **`{{categories}}` stays as built** (7 December 2026, 19:06 and 19:07, Thomas: "the articles on ivorjuechtern.de, they're not dated" … "One option is to have the encoded and not encoded sites built slightly differently. Like index on the encoded is this go away page, and index on the not encoded is the home of encoded. And the welcome page is only for the encoded users." Then: "Okay, next."): dated articles stay listed in `{{categories}}`, the table of contents of `index.html`; ivorjuechtern.de has no dated articles, and on an encrypted site `index.html` is the public page, without a table of contents, so each site differs through its own `generator.yaml` and templates.
 - **A four-digit folder is a year** (7 December 2026, 19:04, Thomas: "Yes, I doubt we will ever have a folder with 4 digits only. So if we need to be so artistic, we will put something else."): a folder of four digits under a section begins dated articles; an article folder is never four digits only.
