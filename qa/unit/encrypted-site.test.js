@@ -32,35 +32,19 @@ const ORIGIN = 'https://example.com';
  * The master secret of the example site.
  * @type {string}
  */
-const SECRET = 'a master secret of at least 32 characters';
+const SECRET = fixtures.EXAMPLE_SECRET;
 
 /**
  * The two recipients of the example site.
  * @type {Array<Object>}
  */
-const RECIPIENTS = [
-  { name: 'Ivor', family: 'Jüchtern', mail: 'ij@ivorjuechtern.de', line: 6 },
-  { name: 'Anna', family: 'Vermeulen', mail: 'Anna@Vermeulen.example', line: 9 },
-];
+const RECIPIENTS = fixtures.EXAMPLE_RECIPIENTS;
 
 /**
  * generator.yaml of the example site: the exceptions of the technology site, and two recipients.
  * @type {string}
  */
-const SETTINGS = [
-  'encrypted: true',
-  'exceptions:',
-  '  index.html: public',
-  '  welcome.html: recipient',
-  'recipients:',
-  '  - name: Ivor',
-  '    family: Jüchtern',
-  '    mail: ij@ivorjuechtern.de',
-  '  - name: Anna',
-  '    family: Vermeulen',
-  '    mail: Anna@Vermeulen.example',
-  '',
-].join('\n');
+const SETTINGS = fixtures.EXAMPLE_SETTINGS;
 
 /**
  * The content types of the simulated server, which the blobs of decrypted files carry.
@@ -86,36 +70,12 @@ function keyHash(secret, recipient) {
 }
 
 /**
- * A site with the structure of olivaenergy/technology: the public page (a
- * copy of its index.html) at the address of the site, the welcome page (a copy
- * of its welcome.html) whose button leads to home.html, the home page of the
- * recipients with an image and links to the articles, and articles with
- * photos, PDFs, a link that opens a photo, an icon of the template in single
- * quotes and a link to another site.
+ * The site with the structure of olivaenergy/technology, from the fixtures.
  *
  * @returns {string} The site's root directory.
  */
 function makeTechnologySite() {
-  const root = fixtures.makeSite();
-  fixtures.writeFiles(root, {
-    'templates/index.html': fixtures.PUBLIC_TEMPLATE,
-    'templates/welcome.html': fixtures.WELCOME_TEMPLATE,
-    'templates/article.html': fixtures.ARTICLE_TEMPLATE.replace(
-      '{{content}}',
-      "<img src='{{root}}images/nested/icon.png' alt=\"\">\n<a href=\"https://other.example/\">Other</a>\n{{content}}"
-    ),
-    'templates/images/logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
-    'content/home/home.md':
-      '---\ncategory: Start\ntitle: Oliva Energy\nimage: images/portal.png\n---\n[Portal](cat/a-first.html)\n[Controller](cat/c-third.html)\n' +
-      '<img src="images/logo.svg" alt="Oliva Energy">',
-    'content/home/images/portal.png': fixtures.metadataPng(),
-    'content/cat/c-third/c.md':
-      '---\ncategory: Cat\ntitle: Third\n---\n![A photo](images/photo.png)\n[The report](pdfs/report.pdf)\n' +
-      '<a href="c-third/images/photo.png">Zoom</a>\n[Top](#top)\n',
-    'content/cat/c-third/images/photo.png': fixtures.metadataPng(),
-    'content/cat/c-third/pdfs/report.pdf': '%PDF-1.4 report',
-  });
-  return root;
+  return fixtures.makeTechnologySite();
 }
 
 /**
@@ -197,7 +157,7 @@ function readTree(directory) {
 /**
  * Build the same site plain and encrypted.
  *
- * @param {function(): string} makeRoot - Creates the site and returns its root directory.
+ * @param {() => string} makeRoot - Creates the site and returns its root directory.
  * @param {(Array<Object>|undefined)} languages - The languages option, or undefined for one language.
  * @param {Array<string>} publicPages - The public pages the build makes, the one at the top first.
  * @returns {TwoBuilds} Both builds.
@@ -231,7 +191,7 @@ function buildTwice(makeRoot, languages, publicPages) {
  * @param {string} encryptedDir - Build directory of the encrypted site.
  * @param {string} address - The page, relative to the site, maybe with a fragment; an empty string for the address of the site.
  * @param {Map<string, string>} storage - The localStorage of the browser, shared by its tabs.
- * @param {(number|undefined)} now - The moment of the clock, or undefined for the moment of the simulated browser.
+ * @param {number} [now] - The moment of the clock; without it, the moment of the simulated browser.
  * @returns {Promise<Object>} The simulated browser, after the loader is done.
  */
 async function openPage(encryptedDir, address, storage, now) {

@@ -80,7 +80,7 @@ function built(root, relative) {
  * Run a function with a different working directory.
  *
  * @param {string} directory - Working directory to use.
- * @param {function(): *} action - Code to run.
+ * @param {() => any} action - Code to run.
  * @returns {*} What the action returns.
  */
 function inDirectory(directory, action) {

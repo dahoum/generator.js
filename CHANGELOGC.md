@@ -2,6 +2,18 @@
 
 The changelog of Claude: what Claude changed in generator.js, newest first.
 
+## 6 December 2026: qa/qa.js, the runner of the quality checks (1.7.0)
+
+Thomas asked on 6 December 2026, 17:29: "make qa/qa.js the runner of qa to only print help. make qa.js --all to only run on my mac and test safari and chrome there, make qa.js --partial what you run and what is run before each build if this qa fails the build is aborted. it should not run heavy stuff but critical". At 17:34 he added: "--all includes ts checker run as npx wo installation which checks the jsdocs vs the code, can you add it".
+
+Claude wrote `qa/qa.js`. Without arguments it prints the help: what `--partial` and `--all` run, where, how long they take, and what the Mac needs once (`safaridriver --enable`, Google Chrome in `/Applications`, Node 22). `--partial` (`npm test`) runs every `*.test.js` of `qa/` in about 5 seconds, without the network and without a browser, on Node 18, 20 and 22; a site runs it before its build, and a failure stops the build. Arguments that `qa.js` does not know print the help and end with exit code 2, so a mistyped build command stops the build too. `--all` (`npm run qa`) runs only on the Mac: `--partial`, the TypeScript check, the coverage, the real browsers and the mutation run, up to the first that fails.
+
+The TypeScript check runs `tsc --project qa/tsconfig.json` through `npx`, which fetches `typescript@7` and `@types/node@22` into its own cache: nothing is installed in the project. It found 49 errors with TypeScript 5 and 6, and 106 with TypeScript 7, which no longer reads the Closure syntax `function(string): void`; Claude brought them to zero by making the JSDoc say what the code does. The function types are written `(message: string) => void`; the type `Article` names the fields `home` and `slug` of multilingual sites; the home articles of a multilingual plan are typed with their group; the loader takes the window as `Browser` (`Window & typeof globalThis`, with `Date`, `URL`, `Blob` and `TextDecoder`), and its bytes as `Uint8Array<ArrayBuffer>`, which Web Crypto needs; the fields of a recipient page are `RecipientFields`; the error of a refused build is typed with `printed`; the cases of the tests are typed as tuples. No error showed a mistake in the code. `strict` stays off, with the reason in `BACKLOG.md`.
+
+The real browsers (`qa/tools/real-browsers.js`) open the encrypted example site of the tests in the Safari and the Google Chrome of the Mac, without a package: Safari through `safaridriver` over WebDriver with the `fetch` of Node, Google Chrome without a window over the DevTools protocol with the `WebSocket` of Node 22. The example site moved from the end-to-end test into `qa/helpers/fixtures.js`, so that both use it.
+
+The two weaknesses of the mutation runner (item 3 of `BACKLOG.md`) are fixed: each test run is a process group of its own, which ends as a whole at the timeout and when the runner is interrupted, and has the sandbox of its mutant as temporary folder; and the tests remove the temporary sites they build, so a full run leaves nothing behind (before: about 25 GB). The simulated browser of the tests takes Web Crypto from the `crypto` module of Node, which Node 18 has too.
+
 ## 6 December 2026: encrypted sites (1.6.0)
 
 Thomas asked on 6 December 2026 for encryption in generator.js, driven by `generator.yaml` in the site: the site olivaenergy/technology, the encrypted public face of Oliva Energy, is to be read only by its recipients, each through a link of their own. The same day, Thomas added a welcome page per recipient and a public page for everyone else, and decided that `generator.yaml` names these exceptions to the encryption.
