@@ -6,7 +6,12 @@ Open work on this repository, written so a later session can pick it up. An item
 
 Questions for the owner, asked one at a time (CLAUDE.md, Questions: one at a time). A question goes once it is resolved.
 
-No question is open.
+1. **Every page of `templates/`.** Should generator.js build every `.html` of `templates/` as a page, such as `home.html` and `capabilities.html` of olivaenergy/technology? Today generator.js builds only `index.html` and the articles. Recommendation: yes; `article.html` and the recipient templates (`welcome.html`) stay templates.
+2. **Four-digit folders.** Are four-digit folders under a section reserved for dates, so that an article folder never has four digits?
+3. **Dated articles in `{{categories}}`.** Should dated articles also appear in `{{categories}}`, or only in `{{dated:section}}`?
+4. **`category:`.** Should `category:` default to the section when an article has none?
+5. **Errors first.** Should generator.js list every error of the content before it touches the build directory?
+6. **"Sept".** Is "Sept" the short name of September in the dates, or "Sep"?
 
 ## Decisions
 
