@@ -54,6 +54,23 @@ const ARTICLE_ASSET_DIRECTORIES = ['images', 'pdfs'];
 const REQUIRED_TEMPLATES = ['index.html', 'article.html', 'style.css'];
 
 /**
+ * The templates in `templates/` that are not pages of their own: the home page
+ * is built from `index.html` with its own placeholders, `article.html` is
+ * filled once per article, and `footer.html` goes into every page. Every other
+ * `.html` of `templates/` is built as a page (and the recipient template of
+ * generator.yaml is not).
+ * @type {Array<string>}
+ */
+const NOT_TEMPLATE_PAGES = ['index.html', 'article.html', 'footer.html'];
+
+/**
+ * The name of the page of the unknown addresses of a multilingual site, which
+ * generator.js writes itself, so that no template page may have this name.
+ * @type {string}
+ */
+const NOT_FOUND_PAGE = '404.html';
+
+/**
  * The eight bytes every PNG file starts with.
  * @type {Buffer}
  */
@@ -246,7 +263,7 @@ const HEAD_START = /<head(?:\s[^>]*)?>/i;
 
 /**
  * @typedef {Object} Article
- * @property {string} category - Table of contents section (required frontmatter field).
+ * @property {string} category - Table of contents section: the `category:` of the frontmatter, or the section folder (`capabilities` is `Capabilities`).
  * @property {string} title - Article title (required frontmatter field).
  * @property {string} authors - Author line, or an empty string.
  * @property {string} image - Hero image path relative to the article folder, or an empty string.
@@ -320,6 +337,13 @@ const HEAD_START = /<head(?:\s[^>]*)?>/i;
  * @property {string} index - Contents of index.html.
  * @property {string} article - Contents of article.html.
  * @property {string} footer - Contents of footer.html, or an empty string.
+ * @property {Array<TemplatePage>} pages - The other `.html` templates, built as pages at the top of the site, by file name.
+ */
+
+/**
+ * @typedef {Object} TemplatePage
+ * @property {string} name - File name of the template and of the page, such as `capabilities.html`.
+ * @property {string} html - Contents of the template.
  */
 
 /**
@@ -1510,6 +1534,25 @@ function displayDate(date, lang) {
 }
 
 /**
+ * The short name of the month of a date. Every month name has the same width
+ * in the list of the dated articles, so September is written with three
+ * letters: `Intl.DateTimeFormat` writes `Sept` in British English, and `sept`
+ * or `sept.` in other languages (French, Spanish, Romanian, Estonian); those
+ * become `Sep` and `sep`. Every other name stays as `Intl.DateTimeFormat` writes it.
+ *
+ * @param {Intl.DateTimeFormat} formatter - A formatter for the short month, from `dateFormatter`.
+ * @param {string} date - The date, `yyyy-mm-dd`.
+ * @returns {string} The short name of the month.
+ */
+function shortMonthName(formatter, date) {
+  const name = formatter.format(new Date(date));
+  if (/^sept\.?$/i.test(name)) {
+    return name.slice(0, 3);
+  }
+  return name;
+}
+
+/**
  * Fill the placeholders of a date field of the article template, or remove
  * the template lines that hold them when the article has no such date.
  *
@@ -1559,7 +1602,7 @@ function datedListHtml(name, pageFile, lang, settings) {
     }
     lines.push(
       '<li class="home-update"><time class="home-update-date" datetime="' + entry.date + '">' +
-        '<span class="home-update-month">' + monthNames.format(new Date(entry.date)) + '</span>' +
+        '<span class="home-update-month">' + shortMonthName(monthNames, entry.date) + '</span>' +
         '<span class="home-update-day">' + String(Number(entry.date.slice(8))) + '</span></time>' +
         '<a class="home-update-name" href="' + relativeUrl(path.dirname(pageFile), entry.file) + '">' + entry.title + '</a></li>'
     );
@@ -1653,13 +1696,50 @@ function datedSectionsOfArticles(articles, settings) {
 }
 
 /**
+ * The category that a section folder gives to its articles: the words of the
+ * folder name, separated by `-` or `_`, each with a capital first letter and
+ * written with a space between them. `capabilities` is `Capabilities` and
+ * `renewable-energy` is `Renewable Energy`; the folder `home` gives `Home`,
+ * the category of the home article.
+ *
+ * @param {string} folder - Name of the section folder.
+ * @returns {string} The category; empty when the folder name has no letters or digits.
+ */
+function categoryOfFolder(folder) {
+  const words = [];
+  for (const word of folder.split(/[-_\s]+/)) {
+    if (word !== '') {
+      words.push(word.charAt(0).toUpperCase() + word.slice(1));
+    }
+  }
+  return words.join(' ');
+}
+
+/**
+ * The default category of a Markdown file of a single-language site: the
+ * category of its section folder, the first folder below the content directory.
+ *
+ * @param {string} contentDir - Content directory.
+ * @param {string} filePath - The Markdown file.
+ * @returns {string} The category; empty for a file directly in the content directory, which has no section.
+ */
+function sectionCategory(contentDir, filePath) {
+  const parts = path.relative(contentDir, filePath).split(path.sep);
+  if (parts.length < 2) {
+    return '';
+  }
+  return categoryOfFolder(parts[0]);
+}
+
+/**
  * Turn the source of a Markdown file into an article.
  *
  * @param {string} source - File contents.
  * @param {string} filePath - Path of the file (stored in the article).
+ * @param {string} defaultCategory - The category of the article when its frontmatter has no `category:`, or an empty string for none.
  * @returns {ParseResult} The article, or why it is not published.
  */
-function parseArticleSource(source, filePath) {
+function parseArticleSource(source, filePath, defaultCategory) {
   const text = normalizeNewlines(source.replace(/^﻿/, ''));
   const match = text.match(/^---\n(.*?)\n---(?:\n(.*))?$/s);
   if (match === null) {
@@ -1671,11 +1751,16 @@ function parseArticleSource(source, filePath) {
     return { article: null, draft: true, skipReason: 'draft' };
   }
 
+  let category = fieldOrEmpty(fields, 'category');
+  if (category === '') {
+    category = defaultCategory;
+  }
   const missing = [];
-  for (const required of ['category', 'title']) {
-    if (fieldOrEmpty(fields, required) === '') {
-      missing.push(required);
-    }
+  if (category === '') {
+    missing.push('category');
+  }
+  if (fieldOrEmpty(fields, 'title') === '') {
+    missing.push('title');
   }
   if (missing.length > 0) {
     return { article: null, draft: false, skipReason: 'missing ' + missing.join(' and ') + ' in frontmatter' };
@@ -1688,7 +1773,7 @@ function parseArticleSource(source, filePath) {
 
   return {
     article: {
-      category: fields.category,
+      category: category,
       title: fields.title,
       authors: fieldOrEmpty(fields, 'authors'),
       image: fieldOrEmpty(fields, 'image'),
@@ -1710,10 +1795,11 @@ function parseArticleSource(source, filePath) {
  * Read and parse a Markdown file.
  *
  * @param {string} filePath - Markdown file.
+ * @param {string} defaultCategory - The category when the frontmatter has none, or an empty string for none.
  * @returns {ParseResult} The article, or why it is not published.
  */
-function readArticle(filePath) {
-  return parseArticleSource(fs.readFileSync(filePath, 'utf8'), filePath);
+function readArticle(filePath, defaultCategory) {
+  return parseArticleSource(fs.readFileSync(filePath, 'utf8'), filePath, defaultCategory);
 }
 
 /**
@@ -1723,7 +1809,7 @@ function readArticle(filePath) {
  * @returns {(Article|null)} The article, or null when the file is not published.
  */
 function parseMarkdown(filePath) {
-  return readArticle(filePath).article;
+  return readArticle(filePath, '').article;
 }
 
 /**
@@ -1802,7 +1888,7 @@ function collectArticles(contentDir) {
         visit(filePath);
       } else if (name.endsWith('.md')) {
         const date = datedPathDate(contentDir, filePath);
-        const result = readArticle(filePath);
+        const result = readArticle(filePath, sectionCategory(contentDir, filePath));
         if (result.article !== null) {
           result.article.date = date;
           collection.articles.push(result.article);
@@ -2232,22 +2318,84 @@ function fillArticleTemplate(template, article, target, settings) {
 }
 
 /**
+ * The file names of the templates that are built as pages: every `.html` file
+ * of the templates directory, itself and not in a folder, except `index.html`,
+ * `article.html`, `footer.html` and the recipient template.
+ *
+ * @param {string} templatesDir - Templates directory.
+ * @param {string} recipientName - File name of the recipient template (`recipient` in generator.yaml), or an empty string for none.
+ * @returns {Array<string>} The file names, sorted.
+ */
+function templatePageNames(templatesDir, recipientName) {
+  const names = [];
+  for (const entry of fs.readdirSync(templatesDir, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.html') && !NOT_TEMPLATE_PAGES.includes(entry.name) && entry.name !== recipientName) {
+      names.push(entry.name);
+    }
+  }
+  return names.sort();
+}
+
+/**
+ * The file name of the recipient template named in generator.yaml, if any:
+ * the template is filled once per recipient, and no page is built from it,
+ * also when the site is built plain (`encrypted: false`).
+ *
+ * @param {Settings} settings - Build settings.
+ * @returns {string} The file name, or an empty string without generator.yaml or without a recipient template.
+ * @throws {Error} When generator.yaml is not valid.
+ */
+function recipientTemplateName(settings) {
+  const file = path.join(settings.rootDir, SITE_SETTINGS_FILE);
+  if (!fs.existsSync(file)) {
+    return '';
+  }
+  const exception = exceptionOf(parseSiteSettings(fs.readFileSync(file, 'utf8')).exceptions, 'recipient');
+  if (exception === null) {
+    return '';
+  }
+  return exception.name;
+}
+
+/**
  * Load the templates.
  *
  * @param {string} templatesDir - Templates directory.
+ * @param {string} recipientName - File name of the recipient template, which is no page, or an empty string for none.
  * @returns {Templates} Template contents; the footer is empty if footer.html does not exist.
  */
-function loadTemplates(templatesDir) {
+function loadTemplates(templatesDir, recipientName) {
   const templates = {
     index: fs.readFileSync(path.join(templatesDir, 'index.html'), 'utf8'),
     article: fs.readFileSync(path.join(templatesDir, 'article.html'), 'utf8'),
     footer: '',
+    pages: [],
   };
   const footerPath = path.join(templatesDir, 'footer.html');
   if (fs.existsSync(footerPath)) {
     templates.footer = fs.readFileSync(footerPath, 'utf8');
   }
+  for (const name of templatePageNames(templatesDir, recipientName)) {
+    templates.pages.push({ name: name, html: fs.readFileSync(path.join(templatesDir, name), 'utf8') });
+  }
   return templates;
+}
+
+/**
+ * Render a template page of a single-language site, at the top of the site:
+ * the placeholders of the home page that make sense on any page.
+ *
+ * @param {TemplatePage} page - The template.
+ * @param {Array<Article>} articles - Sorted articles, for `{{categories}}`.
+ * @param {Settings} settings - Build settings.
+ * @param {Templates} templates - Loaded templates, for the footer.
+ * @returns {{file: string, html: string}} Where to write the page, and its contents.
+ */
+function renderTemplatePage(page, articles, settings, templates) {
+  let html = fill(page.html, 'categories', generateCategoriesHtml(articles, settings.contentDir));
+  html = fill(fill(html, 'logoHref', 'index.html'), 'lang', settings.defaultLang);
+  const file = path.join(settings.buildDir, page.name);
+  return { file: file, html: finishPage(fillDatedLists(html, file, settings.defaultLang, settings), file, settings, templates.footer) };
 }
 
 /**
@@ -2311,14 +2459,18 @@ function prepareBuildDirectory(settings) {
  *
  * @param {CopyStats} stats - Image counter.
  * @param {number} pages - Number of article pages written.
+ * @param {number} templatePages - Number of pages built from templates, besides the home page.
  * @param {Settings} settings - Build settings.
  * @returns {void}
  */
-function reportBuild(stats, pages, settings) {
+function reportBuild(stats, pages, templatePages, settings) {
   if (stats.imagesStripped > 0) {
     settings.logger.log('Removed metadata (EXIF/GPS/XMP/text) from ' + String(stats.imagesStripped) + ' image(s).');
   }
   settings.logger.log('Generated ' + String(pages) + ' article(s) in ' + settings.buildDir + '/');
+  if (templatePages > 0) {
+    settings.logger.log('Generated ' + String(templatePages) + ' page(s) from templates in ' + settings.buildDir + '/');
+  }
 }
 
 /**
@@ -2371,8 +2523,12 @@ function buildSite(settings) {
 
   settings.dated = datedSectionsOfArticles(collection.articles, settings);
   const stats = prepareBuildDirectory(settings);
-  const templates = loadTemplates(settings.templatesDir);
+  const templates = loadTemplates(settings.templatesDir, recipientTemplateName(settings));
   fs.writeFileSync(path.join(settings.buildDir, 'index.html'), renderIndex(collection.articles, settings, templates));
+  for (const templatePage of templates.pages) {
+    const rendered = renderTemplatePage(templatePage, collection.articles, settings, templates);
+    fs.writeFileSync(rendered.file, rendered.html);
+  }
 
   for (const article of collection.articles) {
     const page = renderArticle(article, settings, templates);
@@ -2388,7 +2544,7 @@ function buildSite(settings) {
     }
   }
 
-  reportBuild(stats, collection.articles.length, settings);
+  reportBuild(stats, collection.articles.length, templates.pages.length, settings);
   return { articles: collection.articles, outputDir: settings.buildDir };
 }
 
@@ -3116,7 +3272,7 @@ function datedSectionsOfPlan(collection, plan, settings) {
  *
  * @param {Settings} settings - Build settings with `languages`.
  * @returns {(BuildResult|null)} The published translations, or null when nothing was published.
- * @throws {Error} When the build directory is unsafe or a texts file is not valid JSON.
+ * @throws {Error} When the build directory is unsafe, a texts file is not valid JSON, or a template page is named `404.html`.
  */
 function generateMultilingualSite(settings) {
   const codes = [];
@@ -3134,9 +3290,16 @@ function generateMultilingualSite(settings) {
     return null;
   }
   settings.dated = datedSectionsOfPlan(collection, plan, settings);
+  const recipientName = recipientTemplateName(settings);
+  if (templatePageNames(settings.templatesDir, recipientName).includes(NOT_FOUND_PAGE)) {
+    throw new Error(
+      'The template ' + NOT_FOUND_PAGE + ' cannot be a page of a multilingual site: generator.js writes ' + NOT_FOUND_PAGE +
+        ' itself, for the unknown addresses. Rename the template.'
+    );
+  }
 
   const stats = prepareBuildDirectory(settings);
-  const templates = loadTemplates(settings.templatesDir);
+  const templates = loadTemplates(settings.templatesDir, recipientName);
   const texts = new Map();
   for (const code of codes) {
     texts.set(code, loadTexts(settings.templatesDir, code));
@@ -3158,6 +3321,19 @@ function generateMultilingualSite(settings) {
     }
     fs.mkdirSync(indexDir, { recursive: true });
     fs.writeFileSync(indexFile, finishMultilingualPage(html, { file: indexFile, lang: code, translations: indexFiles, isHome: true }, context));
+  }
+
+  for (const templatePage of templates.pages) {
+    const files = new Map();
+    for (const code of codes) {
+      files.set(code, path.join(languageDir(settings, code), templatePage.name));
+    }
+    for (const code of codes) {
+      const file = files.get(code);
+      let html = fill(templatePage.html, 'categories', multilingualTableOfContents(collection, plan, code, path.dirname(file)));
+      html = fill(fill(html, 'logoHref', 'index.html'), 'lang', code);
+      fs.writeFileSync(file, finishMultilingualPage(html, { file: file, lang: code, translations: files, isHome: false }, context));
+    }
   }
 
   const published = [];
@@ -3188,7 +3364,7 @@ function generateMultilingualSite(settings) {
   }
   fs.writeFileSync(path.join(settings.buildDir, '404.html'), notFoundPage(settings.languages, texts));
 
-  reportBuild(stats, published.length, settings);
+  reportBuild(stats, published.length, templates.pages.length * settings.languages.length, settings);
   return { articles: published, outputDir: settings.buildDir };
 }
 
@@ -4162,6 +4338,7 @@ module.exports = {
   assertSafeBuildDir: assertSafeBuildDir,
   assertSettingsForSecret: assertSettingsForSecret,
   buildSite: buildSite,
+  categoryOfFolder: categoryOfFolder,
   characterCode: characterCode,
   checkLanguages: checkLanguages,
   checkRecipients: checkRecipients,
@@ -4171,16 +4348,27 @@ module.exports = {
   collectFootnoteDefinitions: collectFootnoteDefinitions,
   collectMultilingual: collectMultilingual,
   compareArticles: compareArticles,
-  completePage: completePage,
+  compareDatedEntries: compareDatedEntries,
   compareFolders: compareFolders,
   compareGroups: compareGroups,
   compareSections: compareSections,
+  completePage: completePage,
+  contentPath: contentPath,
   copyDirectory: copyDirectory,
   createFootnotes: createFootnotes,
+  dateFolders: dateFolders,
+  dateFormatter: dateFormatter,
+  dateLocale: dateLocale,
+  datedArticleFolders: datedArticleFolders,
+  datedPathDate: datedPathDate,
+  datedSectionsOfArticles: datedSectionsOfArticles,
+  datedSectionsOfPlan: datedSectionsOfPlan,
+  daysInMonth: daysInMonth,
   decodeBase64Url: decodeBase64Url,
   decryptData: decryptData,
   decryptReference: decryptReference,
   decryptReferences: decryptReferences,
+  displayDate: displayDate,
   emphasis: emphasis,
   encodeBase64Url: encodeBase64Url,
   encryptBuild: encryptBuild,
@@ -4188,39 +4376,43 @@ module.exports = {
   encryptDirectory: encryptDirectory,
   encryptedPage: encryptedPage,
   envelopeId: envelopeId,
-  exceptionOf: exceptionOf,
   escapeHtml: escapeHtml,
   escapeQuotes: escapeQuotes,
+  exceptionOf: exceptionOf,
   exifOrientationSegment: exifOrientationSegment,
   fieldOrEmpty: fieldOrEmpty,
   fill: fill,
   fillArticleTemplate: fillArticleTemplate,
+  fillDateFields: fillDateFields,
+  fillDatedLists: fillDatedLists,
   fillHomeArticle: fillHomeArticle,
   fillLinks: fillLinks,
   fillTexts: fillTexts,
   findJpegOrientation: findJpegOrientation,
   findLeftoverPlaceholders: findLeftoverPlaceholders,
   findMetadataStripper: findMetadataStripper,
-  footnoteReferenceId: footnoteReferenceId,
   finishMultilingualPage: finishMultilingualPage,
   finishPage: finishPage,
+  footnoteReferenceId: footnoteReferenceId,
   generateCategoriesHtml: generateCategoriesHtml,
   generateMultilingualSite: generateMultilingualSite,
   generateSite: generateSite,
   getImageDimensions: getImageDimensions,
   getImageSize: getImageSize,
   getJpegInfo: getJpegInfo,
-  insertAfterHeadStart: insertAfterHeadStart,
-  insertBeforeBodyEnd: insertBeforeBodyEnd,
   groupSortKey: groupSortKey,
   inline: inline,
+  insertAfterHeadStart: insertAfterHeadStart,
+  insertBeforeBodyEnd: insertBeforeBodyEnd,
+  isCalendarDate: isCalendarDate,
   isExternalUrl: isExternalUrl,
   isJpegMetadataSegment: isJpegMetadataSegment,
+  isLeapYear: isLeapYear,
   isPng: isPng,
   isStandaloneJpegMarker: isStandaloneJpegMarker,
   isStartOfFrameMarker: isStartOfFrameMarker,
-  keyFromLink: keyFromLink,
   keptKey: keptKey,
+  keyFromLink: keyFromLink,
   languageDir: languageDir,
   languageFolders: languageFolders,
   languageLabel: languageLabel,
@@ -4232,8 +4424,8 @@ module.exports = {
   loaderScript: loaderScript,
   markdownToHtml: markdownToHtml,
   multilingualTableOfContents: multilingualTableOfContents,
-  normalizeNewlines: normalizeNewlines,
   noFootnotes: noFootnotes,
+  normalizeNewlines: normalizeNewlines,
   notFoundPage: notFoundPage,
   openEnvelope: openEnvelope,
   orderValue: orderValue,
@@ -4244,18 +4436,20 @@ module.exports = {
   parseOrder: parseOrder,
   parseSiteSettings: parseSiteSettings,
   parseTranslationSource: parseTranslationSource,
+  parseUpdated: parseUpdated,
   planMultilingual: planMultilingual,
   prepareBuildDirectory: prepareBuildDirectory,
   readArticle: readArticle,
   readEncryption: readEncryption,
-  readPublicPages: readPublicPages,
   readExifOrientation: readExifOrientation,
   readJpegLayout: readJpegLayout,
+  readPublicPages: readPublicPages,
   readUInt16: readUInt16,
   readUInt32: readUInt32,
   recipientKey: recipientKey,
   recipientLinks: recipientLinks,
   recipientPage: recipientPage,
+  recipientTemplateName: recipientTemplateName,
   referenceFootnote: referenceFootnote,
   relativeUrl: relativeUrl,
   renderArticle: renderArticle,
@@ -4263,6 +4457,7 @@ module.exports = {
   renderImage: renderImage,
   renderIndex: renderIndex,
   renderMarkdown: renderMarkdown,
+  renderTemplatePage: renderTemplatePage,
   replaceReference: replaceReference,
   reportBuild: reportBuild,
   reportCollection: reportCollection,
@@ -4271,31 +4466,18 @@ module.exports = {
   rootOf: rootOf,
   runCli: runCli,
   sealForRecipients: sealForRecipients,
+  sectionCategory: sectionCategory,
   sectionSortKey: sectionSortKey,
   sectionText: sectionText,
   setRecipientField: setRecipientField,
   settingsError: settingsError,
   settingsValue: settingsValue,
+  shortMonthName: shortMonthName,
   siteLanguage: siteLanguage,
   smallestOrder: smallestOrder,
   socialImage: socialImage,
   stripJpegMetadata: stripJpegMetadata,
   stripPngMetadata: stripPngMetadata,
+  templatePageNames: templatePageNames,
   toPosix: toPosix,
-  isLeapYear: isLeapYear,
-  daysInMonth: daysInMonth,
-  isCalendarDate: isCalendarDate,
-  parseUpdated: parseUpdated,
-  contentPath: contentPath,
-  datedPathDate: datedPathDate,
-  datedArticleFolders: datedArticleFolders,
-  dateFolders: dateFolders,
-  dateLocale: dateLocale,
-  dateFormatter: dateFormatter,
-  displayDate: displayDate,
-  fillDateFields: fillDateFields,
-  fillDatedLists: fillDatedLists,
-  compareDatedEntries: compareDatedEntries,
-  datedSectionsOfArticles: datedSectionsOfArticles,
-  datedSectionsOfPlan: datedSectionsOfPlan,
 };

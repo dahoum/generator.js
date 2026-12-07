@@ -86,7 +86,7 @@ test('parseOrder accepts finite numbers', orderValues);
 function completeArticle() {
   const source =
     '﻿---\r\ncategory: Cat\r\ntitle: T\r\nauthors: A\r\nimage: images/a.jpg\r\nexplanation: E\r\nlang: de\r\norder: 3\r\ntoc: false\r\n---\r\n\r\n  Body\r\nline  \r\n';
-  assert.deepStrictEqual(generator.parseArticleSource(source, '/c/a.md'), {
+  assert.deepStrictEqual(generator.parseArticleSource(source, '/c/a.md', ''), {
     article: {
       category: 'Cat',
       title: 'T',
@@ -113,7 +113,7 @@ test('parseArticleSource reads every field', completeArticle);
  * @returns {void}
  */
 function minimalArticle() {
-  assert.deepStrictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\ntoc: no\n---', 'f.md'), {
+  assert.deepStrictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\ntoc: no\n---', 'f.md', ''), {
     article: article({ category: 'C', filePath: 'f.md', toc: true }),
     draft: false,
     skipReason: '',
@@ -127,25 +127,25 @@ test('parseArticleSource fills defaults and accepts files without body', minimal
  * @returns {void}
  */
 function skippedFiles() {
-  assert.deepStrictEqual(generator.parseArticleSource('no frontmatter', 'f.md'), {
+  assert.deepStrictEqual(generator.parseArticleSource('no frontmatter', 'f.md', ''), {
     article: null,
     draft: false,
     skipReason: 'no frontmatter (--- block at the top of the file)',
   });
-  assert.deepStrictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\ndraft: true\n---\nx', 'f.md'), {
+  assert.deepStrictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\ndraft: true\n---\nx', 'f.md', ''), {
     article: null,
     draft: true,
     skipReason: 'draft',
   });
-  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\ndraft: yes\n---\nx', 'f.md').draft, false);
-  assert.deepStrictEqual(generator.parseArticleSource('---\nauthors: A\n---\nx', 'f.md'), {
+  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\ndraft: yes\n---\nx', 'f.md', '').draft, false);
+  assert.deepStrictEqual(generator.parseArticleSource('---\nauthors: A\n---\nx', 'f.md', ''), {
     article: null,
     draft: false,
     skipReason: 'missing category and title in frontmatter',
   });
-  assert.strictEqual(generator.parseArticleSource('---\ntitle: T\n---\nx', 'f.md').skipReason, 'missing category in frontmatter');
-  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\n---\nx', 'f.md').skipReason, 'missing title in frontmatter');
-  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle:\n---\nx', 'f.md').skipReason, 'missing title in frontmatter');
+  assert.strictEqual(generator.parseArticleSource('---\ntitle: T\n---\nx', 'f.md', '').skipReason, 'missing category in frontmatter');
+  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\n---\nx', 'f.md', '').skipReason, 'missing title in frontmatter');
+  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle:\n---\nx', 'f.md', '').skipReason, 'missing title in frontmatter');
 }
 test('parseArticleSource explains skipped files', skippedFiles);
 
@@ -156,10 +156,11 @@ test('parseArticleSource explains skipped files', skippedFiles);
  */
 function readsFiles() {
   const root = fixtures.tempDir();
-  fixtures.writeFiles(root, { 'a.md': '---\ncategory: C\ntitle: Ü\n---\nBody', 'b.md': 'plain' });
-  assert.strictEqual(generator.readArticle(path.join(root, 'a.md')).article.title, 'Ü');
+  fixtures.writeFiles(root, { 'a.md': '---\ncategory: C\ntitle: Ü\n---\nBody', 'b.md': 'plain', 'c.md': '---\ntitle: No category\n---\nBody' });
+  assert.strictEqual(generator.readArticle(path.join(root, 'a.md'), '').article.title, 'Ü');
   assert.strictEqual(generator.parseMarkdown(path.join(root, 'a.md')).body, 'Body');
   assert.strictEqual(generator.parseMarkdown(path.join(root, 'b.md')), null);
+  assert.strictEqual(generator.parseMarkdown(path.join(root, 'c.md')), null);
 }
 test('readArticle and parseMarkdown read Markdown files', readsFiles);
 

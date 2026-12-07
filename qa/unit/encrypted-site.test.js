@@ -164,6 +164,8 @@ function readTree(directory) {
  */
 function buildTwice(makeRoot, languages, publicPages) {
   const plainRoot = makeRoot();
+  // The same settings with the encryption off: the welcome page stays a template, in both builds.
+  fs.writeFileSync(path.join(plainRoot, 'generator.yaml'), SETTINGS.replace('encrypted: true', 'encrypted: false'));
   generator.generateSite({ rootDir: plainRoot, siteUrl: ORIGIN, logger: fixtures.recordingLogger(), languages: languages });
   const root = makeRoot();
   fs.writeFileSync(path.join(root, 'generator.yaml'), SETTINGS);
