@@ -66,7 +66,7 @@ function built(root, relative) {
 /**
  * Whether building throws an error whose message holds every given text.
  *
- * @param {function(string): *} action - The build.
+ * @param {(root: string) => *} action - The build.
  * @param {string} root - Site root.
  * @param {Array<string>} texts - Texts the message must hold.
  * @returns {void}
@@ -100,7 +100,7 @@ function assertBuildFails(action, root, texts) {
 /**
  * A single-language site with dated updates.
  *
- * @param {Object<string, string>} [extra] - More files, or replacements of files, below the root.
+ * @param {Object<string, (string|Buffer)>} [extra] - More files, or replacements of files, below the root.
  * @returns {string} The root directory.
  */
 function makeSite(extra) {
