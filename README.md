@@ -64,6 +64,46 @@ Markdown file directly in `content/`, which has no section, still needs a `categ
 The folder `home` gives the category `Home` (see below). A multilingual site has no
 categories: its sections have name files.
 
+### Two-level content: pages and sections
+
+Content may have two levels, a page and its sections:
+`content/<page>/<section>/<article>/<file>.md`. The page is the first folder
+below `content/`, the section the folder below it.
+
+```
+content/capabilities/portal/flowchart-animation/README.md   →   public/capabilities/portal/flowchart-animation.html
+content/capabilities/portal/flowchart-animation/images/     →   public/capabilities/portal/flowchart-animation/images/
+content/capabilities/portal/flowchart-animation/pdfs/       →   public/capabilities/portal/flowchart-animation/pdfs/
+```
+
+- One-level content (`content/<section>/<article>/<file>.md`) works exactly as
+  before. generator.js tells the two apart by what a folder holds. Below a page
+  folder, a folder that holds a Markdown file is an **article folder**; a folder that
+  holds no Markdown file but holds an article folder is a **section folder**; a
+  folder of exactly four digits is a year of dated content (see below), and is neither.
+  A folder that is none of these (images only, or empty) is ignored. A section folder
+  has no Markdown file of its own: a note in it makes it an article folder.
+- The address of a page is the path below `content/`, as for every article:
+  `<page>/<section>/<article>.html`. Its `images/` and `pdfs/` are published
+  next to it, `<page>/<section>/<article>/images/`, and the links in the text
+  (`![caption](images/…)`, `[paper](pdfs/…)`) work as for every article.
+- The section folder is the default category of the article, written as words with
+  capitals (`controller-logs` is `Controller Logs`), unless `category:` in the
+  frontmatter says otherwise. The page folder is not part of the category.
+- `{{sections:<page>/<section>,<section>,…}}` in a template lists the sections
+  (see [The list of sections](#the-list-of-sections)). A section folder that no
+  template names, a section that a template names without a folder, and a page that a
+  list names and that holds article folders and section folders both, stop the build
+  with an error before the build directory is touched.
+- Two-level content is for single-language sites. A multilingual site refuses it with
+  an error (see [Multilingual sites](#multilingual-sites)), so there is no
+  `{{link:page/section/article}}`: a template links to a page of a two-level article
+  with `{{root}}capabilities/portal/flowchart-animation.html`, and the list below links
+  the articles for you.
+- On an encrypted site, the pages and the files of two-level articles are encrypted like every other.
+- Dated content stands directly under the page (`content/<page>/<yyyy>/<mm>/<dd>/…`),
+  also beside sections. A section holds undated content only.
+
 ### Dated content
 
 Content is dated or undated, in one structure. Undated content is as above:
@@ -107,6 +147,7 @@ An article with the category `Home`, from `category: Home` or from the folder `h
 | `{{date}}`, `{{dateIso}}` | the date of a dated article: as text in the language of the page (`6 December 2026`, German `6. Dezember 2026`, written by `Intl.DateTimeFormat`), and as `2026-12-06` for `<time datetime>` |
 | `{{updated}}`, `{{updatedIso}}` | the same for the `updated:` date |
 | `{{dated:section}}` | the list of the dated articles of a section (see below); in every template that is built with the page: `index.html`, `article.html` and the template pages, not in `footer.html` |
+| `{{sections:page/section,section,…}}` | the list of the undated articles of the named sections of a page, in that order, each with a heading (see [The list of sections](#the-list-of-sections)); in `index.html`, `article.html` and the template pages, not in `footer.html` |
 | `{{ogImage}}`, `{{ogImageWidth}}`, `{{ogImageHeight}}`, `{{ogUrl}}` | social-media tags |
 | `{{lang}}` | article language |
 | `{{logoHref}}` | link to the home page |
@@ -160,6 +201,55 @@ becomes
   with `The list updates expects dated content; content/updates/hardware/ is undated.` A name that is no
   section folder of the content directory stops it too. Drafts, notes and files that are not published do not count.
 
+### The list of sections
+
+`{{sections:capabilities/portal,batteries,controller-logs}}` is replaced by the
+sections `portal`, `batteries` and `controller-logs` of the page folder
+`content/capabilities/`, exactly these and in this order, each with a heading
+and then its undated articles, as the `<li>` elements for a `<ul>` of the template
+(the same way as `{{dated:section}}`), with links relative to the page:
+
+```html
+<ul class="capabilities-list">
+{{sections:capabilities/portal,batteries}}
+</ul>
+```
+
+becomes
+
+```html
+<ul class="capabilities-list">
+<li class="capability-section" id="portal">Portal</li>
+<li class="capability-article"><a href="capabilities/portal/login.html">Login</a></li>
+<li class="capability-article"><a href="capabilities/portal/flowchart-animation.html">Flowchart Animation</a></li>
+<li class="capability-section" id="batteries">Batteries</li>
+<li class="capability-article"><a href="capabilities/batteries/storage.html">Storage</a></li>
+</ul>
+```
+
+- The heading `<li class="capability-section" id="<section>">` has the folder name as
+  `id` (a card can link to `#portal`) and the words of the folder name, with capitals,
+  as its text. The articles are `<li class="capability-article">` with a link.
+- The first item is the page and its first section, separated by `/`; every further
+  item is a section of the same page. Spaces around the items are ignored. A list that
+  is not written like this, or that names a section twice, stops the build.
+- The articles of a section are in the order of `order:` of their frontmatter (lowest
+  first), then by folder name. Drafts, notes and articles with `toc: false` are left
+  out. A section without a published article has its heading and nothing under it.
+- Which templates: `index.html`, `article.html` and the template pages are read for
+  lists, and the lists work in all of them. The error names the template. A list
+  in `footer.html` is not filled (the build warns about it, as for any placeholder left over).
+  A list that stands in the text of an article and that no template names is left
+  as written, and reported as an unfilled placeholder.
+- The template says which sections it wants, and the build enforces it before it
+  touches the build directory: `Two-level content: content/capabilities/batteries/ is a
+  section folder, and no template names it in a {{sections:capabilities/batteries}} list.`,
+  `{{sections:capabilities/portal,ghost}} in templates/capabilities.html names the section
+  ghost, but content/capabilities/ghost/ is not a section folder (a folder that holds article
+  folders).`, and `Two-level content: content/capabilities/ holds article folders
+  (content/capabilities/overview/) and section folders (content/capabilities/batteries/).
+  A page that a {{sections:…}} list names holds section folders only.`
+
 ### Template pages
 
 Every `.html` file of `templates/` is built as a page at the top of the site, in
@@ -190,6 +280,9 @@ site, the page is built once per language, at the top of the folder of each lang
 switch leads from one to the other. The multilingual site writes `404.html` itself, so a
 template of that name stops the build with an error, before the build directory is touched;
 rename the template.
+
+Template pages work with two-level content: `{{sections:…}}` is filled in them (see
+[The list of sections](#the-list-of-sections)).
 
 On an encrypted site (see below) the template pages are encrypted like every other page,
 unless `generator.yaml` names one as an exception. The log of the build counts them
@@ -269,6 +362,10 @@ content/
   the section's introduction: on the home page it appears between the section
   heading and the article links, one `<p class="section-text">` per paragraph.
 - Markdown files without a language prefix (for example notes) are skipped with a warning.
+- Two-level content (`content/<page>/<section>/<article>/`, see [Two-level content](#two-level-content-pages-and-sections)) is not
+  available in a multilingual site: a section folder stops the build with
+  `Two-level sections are not available in a multilingual site: content/…/ is a section folder.`,
+  and a template cannot name a section with `{{sections:…}}`, since the site has none.
 - An article that exists in only one language simply has no page in the other.
 - `404.html` forwards unknown addresses to the home page of their language.
 

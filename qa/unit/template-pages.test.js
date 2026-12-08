@@ -133,16 +133,22 @@ function categoriesOfFolders() {
 test('categoryOfFolder writes the folder name as words with capitals', categoriesOfFolders);
 
 /**
- * The section is the first folder below the content directory.
+ * The section is the first folder below the content directory, or the folder below the page folder in two-level content.
  *
  * @returns {void}
  */
 function categoriesOfFiles() {
   const content = path.join('/site', 'content');
-  assert.strictEqual(generator.sectionCategory(content, path.join(content, 'renewable-energy', 'grid', 'README.md')), 'Renewable Energy');
-  assert.strictEqual(generator.sectionCategory(content, path.join(content, 'updates', '2026', '12', '06', 'a', 'README.md')), 'Updates');
-  assert.strictEqual(generator.sectionCategory(content, path.join(content, 'capabilities', 'README.md')), 'Capabilities');
-  assert.strictEqual(generator.sectionCategory(content, path.join(content, 'README.md')), '');
+  const none = new Set();
+  assert.strictEqual(generator.sectionCategory(content, path.join(content, 'renewable-energy', 'grid', 'README.md'), none), 'Renewable Energy');
+  assert.strictEqual(generator.sectionCategory(content, path.join(content, 'updates', '2026', '12', '06', 'a', 'README.md'), none), 'Updates');
+  assert.strictEqual(generator.sectionCategory(content, path.join(content, 'capabilities', 'README.md'), none), 'Capabilities');
+  assert.strictEqual(generator.sectionCategory(content, path.join(content, 'README.md'), none), '');
+  const sections = new Set([path.join(content, 'capabilities', 'portal')]);
+  const portal = path.join(content, 'capabilities', 'portal', 'flowchart', 'README.md');
+  assert.strictEqual(generator.sectionCategory(content, portal, sections), 'Portal');
+  assert.strictEqual(generator.sectionCategory(content, portal, none), 'Capabilities');
+  assert.strictEqual(generator.sectionCategory(content, path.join(content, 'capabilities', 'batteries', 'a', 'README.md'), sections), 'Capabilities');
 }
 test('sectionCategory is the category of the section folder of a file', categoriesOfFiles);
 
