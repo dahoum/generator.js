@@ -213,6 +213,8 @@ function optionDefaults() {
     environment: process.env,
     terminal: Boolean(process.stderr.isTTY),
     dated: new Map(),
+    sectionLists: new Map(),
+    sectionArticles: new Map(),
   });
   const fromCwd = generator.resolveOptions(undefined);
   assert.strictEqual(fromCwd.rootDir, process.cwd());
@@ -256,6 +258,8 @@ function optionOverrides() {
     environment: { GENERATOR_SECRET: 'from the test' },
     terminal: process.stderr.isTTY !== true,
     dated: new Map(),
+    sectionLists: new Map(),
+    sectionArticles: new Map(),
   });
   assert.strictEqual(resolved.environment, environment);
   assert.strictEqual(generator.resolveOptions({ terminal: false }).terminal, false);

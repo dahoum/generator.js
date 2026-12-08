@@ -195,6 +195,18 @@ const EMPTY_PAGE = [
 const HEAD_START = /<head(?:\s[^>]*)?>/i;
 
 /**
+ * The name of a folder that begins dated content: exactly four digits.
+ * @type {RegExp}
+ */
+const YEAR_FOLDER = /^\d{4}$/;
+
+/**
+ * The placeholder `{{sections:<page>/<section>,<section>,…}}`, with what follows `sections:` as the first group.
+ * @type {RegExp}
+ */
+const SECTIONS_PLACEHOLDER = /{{sections:([^{}]+)}}/g;
+
+/**
  * @typedef {Object} Footnote
  * @property {number} number - Shown number: the position of the first reference among all footnotes.
  * @property {number} references - How many references to the footnote have been rendered so far.
@@ -245,6 +257,37 @@ const HEAD_START = /<head(?:\s[^>]*)?>/i;
  * @property {boolean} terminal - Whether error messages go to a terminal.
  * @property {Map<string, DatedSection>} dated - The sections of the content directory with their dated articles, by
  *   section folder; filled by the build once the articles are known, and used for `{{dated:section}}`.
+ * @property {Map<string, SectionList>} sectionLists - The lists that the templates name, by what follows `sections:` in
+ *   `{{sections:…}}`; filled by the build once the templates are read.
+ * @property {Map<string, Array<SectionEntry>>} sectionArticles - The undated articles of every section folder, by
+ *   `<page>/<section>`; filled by the build once the articles are known, and used for `{{sections:…}}`.
+ */
+
+/**
+ * @typedef {Object} SectionFolder
+ * @property {string} page - Name of the page folder, the first folder below the content directory.
+ * @property {string} name - Name of the section folder, directly below the page folder.
+ * @property {string} dir - The section folder.
+ */
+
+/**
+ * @typedef {Object} PageFolder
+ * @property {string} name - Name of the page folder.
+ * @property {string} dir - The page folder.
+ * @property {Array<SectionFolder>} sections - The section folders of the page, by name.
+ * @property {string} firstArticle - The first article folder directly below the page folder, or an empty string for none.
+ */
+
+/**
+ * @typedef {Object} SectionList
+ * @property {string} page - Name of the page folder.
+ * @property {Array<string>} sections - Names of the section folders, in the order of the placeholder.
+ */
+
+/**
+ * @typedef {Object} SectionEntry
+ * @property {string} title - Title of the article.
+ * @property {string} file - Where the page of the article is written.
  */
 
 /**
@@ -291,6 +334,7 @@ const HEAD_START = /<head(?:\s[^>]*)?>/i;
  * @property {Array<Article>} articles - Publishable articles, sorted.
  * @property {Array<string>} drafts - Files marked as drafts.
  * @property {Array<{file: string, reason: string}>} skipped - Files that cannot be published.
+ * @property {Array<PageFolder>} pages - The page folders of the content directory with their section folders.
  */
 
 /**
@@ -1716,19 +1760,331 @@ function categoryOfFolder(folder) {
 }
 
 /**
- * The default category of a Markdown file of a single-language site: the
- * category of its section folder, the first folder below the content directory.
+ * The two-level section folder that holds a Markdown file: in
+ * `content/<page>/<section>/<article>/<file>.md`, the folder `<section>`.
  *
  * @param {string} contentDir - Content directory.
  * @param {string} filePath - The Markdown file.
+ * @param {Set<string>} sectionDirs - The folders of the two-level sections of the content directory (see sectionFolders).
+ * @returns {string} The section folder, or an empty string for a file that is in none.
+ */
+function sectionFolderOfFile(contentDir, filePath, sectionDirs) {
+  const dir = path.join(contentDir, path.relative(contentDir, filePath).split(path.sep).slice(0, 2).join(path.sep));
+  if (sectionDirs.has(dir)) {
+    return dir;
+  }
+  return '';
+}
+
+/**
+ * The default category of a Markdown file of a single-language site: the
+ * category of its section folder. The section folder is the first folder below
+ * the content directory, or, in two-level content, the folder below that
+ * (`content/<page>/<section>/<article>/<file>.md`).
+ *
+ * @param {string} contentDir - Content directory.
+ * @param {string} filePath - The Markdown file.
+ * @param {Set<string>} sectionDirs - The folders of the two-level sections of the content directory (see sectionFolders).
  * @returns {string} The category; empty for a file directly in the content directory, which has no section.
  */
-function sectionCategory(contentDir, filePath) {
+function sectionCategory(contentDir, filePath, sectionDirs) {
+  const sectionDir = sectionFolderOfFile(contentDir, filePath, sectionDirs);
+  if (sectionDir !== '') {
+    return categoryOfFolder(path.basename(sectionDir));
+  }
   const parts = path.relative(contentDir, filePath).split(path.sep);
   if (parts.length < 2) {
     return '';
   }
   return categoryOfFolder(parts[0]);
+}
+
+/**
+ * Whether a folder holds a Markdown file itself, which makes it an article folder.
+ *
+ * @param {string} directory - The folder.
+ * @returns {boolean} True when a file of the folder ends in `.md`.
+ */
+function holdsMarkdown(directory) {
+  for (const name of fs.readdirSync(directory)) {
+    if (name.endsWith('.md') && fs.statSync(path.join(directory, name)).isFile()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a folder holds an article folder, which, without a Markdown file of
+ * its own, makes it a section folder.
+ *
+ * @param {string} directory - The folder.
+ * @returns {boolean} True when a folder inside it holds a Markdown file.
+ */
+function holdsArticleFolder(directory) {
+  for (const name of fs.readdirSync(directory)) {
+    const entry = path.join(directory, name);
+    if (fs.statSync(entry).isDirectory() && holdsMarkdown(entry)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The page folders of the content directory, and what each holds: the folders
+ * directly below the content directory, each with its section folders. A folder
+ * of exactly four digits directly below a page folder is a year of dated
+ * content and counts as neither. Of the other folders below a page folder, one
+ * that holds a Markdown file is an article folder, and one that holds no
+ * Markdown file but a folder with one is a section folder.
+ *
+ * @param {string} contentDir - Content directory.
+ * @returns {Array<PageFolder>} The page folders, by name.
+ */
+function readPageFolders(contentDir) {
+  const pages = [];
+  for (const pageName of fs.readdirSync(contentDir).sort()) {
+    const pageDir = path.join(contentDir, pageName);
+    if (!fs.statSync(pageDir).isDirectory()) {
+      continue;
+    }
+    const page = { name: pageName, dir: pageDir, sections: [], firstArticle: '' };
+    for (const name of fs.readdirSync(pageDir).sort()) {
+      const dir = path.join(pageDir, name);
+      if (!fs.statSync(dir).isDirectory() || YEAR_FOLDER.test(name)) {
+        continue;
+      }
+      if (holdsMarkdown(dir)) {
+        if (page.firstArticle === '') {
+          page.firstArticle = dir;
+        }
+      } else if (holdsArticleFolder(dir)) {
+        page.sections.push({ page: pageName, name: name, dir: dir });
+      }
+    }
+    pages.push(page);
+  }
+  return pages;
+}
+
+/**
+ * The folders of all two-level sections of a content directory.
+ *
+ * @param {Array<PageFolder>} pages - The page folders.
+ * @returns {Set<string>} The section folders.
+ */
+function sectionFolders(pages) {
+  const folders = new Set();
+  for (const page of pages) {
+    for (const section of page.sections) {
+      folders.add(section.dir);
+    }
+  }
+  return folders;
+}
+
+/**
+ * Read what a `{{sections:…}}` placeholder names: `capabilities/portal,batteries`
+ * is the page `capabilities` and its sections `portal` and `batteries`.
+ *
+ * @param {string} text - What follows `sections:` in the placeholder.
+ * @param {string} templateName - The template that holds the placeholder, as the errors name it.
+ * @returns {SectionList} The page and the sections, in the order written.
+ * @throws {Error} Naming the template, when the text does not read `<page>/<section>[,<section>…]`, or names a section twice.
+ */
+function parseSectionList(text, templateName) {
+  const match = text.match(/^([^/,]+)\/([^/,]+(?:,[^/,]+)*)$/);
+  if (match === null) {
+    throw sectionListError(text, templateName);
+  }
+  const page = match[1].trim();
+  const sections = match[2].split(',');
+  for (let index = 0; index < sections.length; index += 1) {
+    sections[index] = sections[index].trim();
+  }
+  if (page === '' || sections.includes('')) {
+    throw sectionListError(text, templateName);
+  }
+  for (let index = 1; index < sections.length; index += 1) {
+    if (sections.indexOf(sections[index]) < index) {
+      throw new Error('{{sections:' + text + '}} in ' + templateName + ' names the section ' + sections[index] + ' twice.');
+    }
+  }
+  return { page: page, sections: sections };
+}
+
+/**
+ * The error for a `{{sections:…}}` placeholder that is not written as a page and its sections.
+ *
+ * @param {string} text - What follows `sections:` in the placeholder.
+ * @param {string} templateName - The template that holds the placeholder.
+ * @returns {Error} The error.
+ */
+function sectionListError(text, templateName) {
+  return new Error(
+    '{{sections:' + text + '}} in ' + templateName + ' does not read {{sections:<page>/<section>,<section>,…}}: ' +
+      'the page folder and the first section, then more sections of the page, separated by commas.'
+  );
+}
+
+/**
+ * Check the two-level sections of the content against the templates, before
+ * anything is built: every `{{sections:…}}` of the templates names sections
+ * that have a folder, a page that a list names holds sections only, and every
+ * section folder is named by a list. The lists that are read are kept in
+ * `settings.sectionLists`.
+ *
+ * @param {Array<PageFolder>} pages - The page folders of the content directory.
+ * @param {Templates} templates - The templates: `index.html`, `article.html` and the template pages are searched.
+ * @param {Settings} settings - Build settings.
+ * @returns {void}
+ * @throws {Error} Naming the template or the folder: a list that is not written as above, a section named that has no
+ *   folder, a page that holds article folders and section folders, or a section folder that no list names.
+ */
+function checkSections(pages, templates, settings) {
+  const contentName = path.basename(settings.contentDir);
+  const searched = [
+    { name: 'index.html', html: templates.index },
+    { name: 'article.html', html: templates.article },
+  ];
+  for (const page of templates.pages) {
+    searched.push(page);
+  }
+  const named = new Map();
+  for (const template of searched) {
+    for (const match of template.html.matchAll(SECTIONS_PLACEHOLDER)) {
+      const list = parseSectionList(match[1], template.name);
+      settings.sectionLists.set(match[1], list);
+      if (!named.has(list.page)) {
+        named.set(list.page, new Set());
+      }
+      for (const name of list.sections) {
+        named.get(list.page).add(name);
+        if (!hasSectionFolder(pages, list.page, name)) {
+          throw new Error(
+            '{{sections:' + match[1] + '}} in ' + path.basename(settings.templatesDir) + '/' + template.name + ' names the section ' + name +
+              ', but ' + contentName + '/' + list.page + '/' + name + '/ is not a section folder (a folder that holds article folders).'
+          );
+        }
+      }
+    }
+  }
+  for (const page of pages) {
+    if (named.has(page.name) && page.firstArticle !== '') {
+      throw new Error(
+        'Two-level content: ' + contentPath(settings.contentDir, page.dir) + '/ holds article folders (' +
+          contentPath(settings.contentDir, page.firstArticle) + '/) and section folders (' +
+          contentPath(settings.contentDir, page.sections[0].dir) + '/). A page that a {{sections:…}} list names holds section folders only.'
+      );
+    }
+    for (const section of page.sections) {
+      if (!named.has(page.name) || !named.get(page.name).has(section.name)) {
+        throw new Error(
+          'Two-level content: ' + contentPath(settings.contentDir, section.dir) + '/ is a section folder, and no template names it ' +
+            'in a {{sections:' + page.name + '/' + section.name + '}} list.'
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Whether a page folder has a section folder of a name.
+ *
+ * @param {Array<PageFolder>} pages - The page folders of the content directory.
+ * @param {string} pageName - Name of the page folder.
+ * @param {string} sectionName - Name of the section folder.
+ * @returns {boolean} True when the page has the section.
+ */
+function hasSectionFolder(pages, pageName, sectionName) {
+  for (const page of pages) {
+    if (page.name === pageName) {
+      for (const section of page.sections) {
+        if (section.name === sectionName) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The undated articles of every section folder, for `{{sections:…}}`, in the
+ * order of the articles; an article with `toc: false` is left out.
+ *
+ * @param {Array<Article>} articles - The published articles, sorted.
+ * @param {Array<PageFolder>} pages - The page folders of the content directory.
+ * @param {Settings} settings - Build settings.
+ * @returns {Map<string, Array<SectionEntry>>} The articles of each section, by `<page>/<section>`.
+ */
+function sectionArticlesOfPages(articles, pages, settings) {
+  const sectionDirs = sectionFolders(pages);
+  const byDir = new Map();
+  for (const dir of sectionDirs) {
+    byDir.set(dir, []);
+  }
+  for (const article of articles) {
+    const dir = sectionFolderOfFile(settings.contentDir, article.filePath, sectionDirs);
+    if (dir !== '' && article.toc) {
+      const location = articleOutput(article, settings.contentDir);
+      byDir.get(dir).push({ title: article.title, file: path.join(settings.buildDir, location.relativeDir, location.folderName + '.html') });
+    }
+  }
+  const byName = new Map();
+  for (const page of pages) {
+    for (const section of page.sections) {
+      byName.set(page.name + '/' + section.name, byDir.get(section.dir));
+    }
+  }
+  return byName;
+}
+
+/**
+ * The lines of one `{{sections:…}}` list: for every named section a heading and then
+ * its articles, each a `<li>` for a `<ul>` of the template, with a link relative to the page.
+ *
+ * @param {SectionList} list - The page and its sections.
+ * @param {string} pageFile - Where the page with the placeholder is written.
+ * @param {Settings} settings - Build settings, with the articles of the sections.
+ * @returns {string} HTML, one `<li>` per line.
+ */
+function sectionListHtml(list, pageFile, settings) {
+  const lines = [];
+  for (const name of list.sections) {
+    lines.push('<li class="capability-section" id="' + name + '">' + categoryOfFolder(name) + '</li>');
+    for (const entry of settings.sectionArticles.get(list.page + '/' + name)) {
+      lines.push('<li class="capability-article"><a href="' + relativeUrl(path.dirname(pageFile), entry.file) + '">' + entry.title + '</a></li>');
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Fill every `{{sections:…}}` of a page with its list of sections and their undated articles.
+ * A placeholder that no template names, such as one in the text of an article, stays as written.
+ *
+ * @param {string} html - The page.
+ * @param {string} pageFile - Where the page is written.
+ * @param {Settings} settings - Build settings, with the lists and the articles of the sections.
+ * @returns {string} The page with the lists filled in.
+ */
+function fillSectionLists(html, pageFile, settings) {
+  /**
+   * The list for one placeholder.
+   *
+   * @param {string} match - The placeholder.
+   * @param {string} text - What follows `sections:`.
+   * @returns {string} The list, or the placeholder itself when no template names it.
+   */
+  function list(match, text) {
+    if (!settings.sectionLists.has(text)) {
+      return match;
+    }
+    return sectionListHtml(settings.sectionLists.get(text), pageFile, settings);
+  }
+  return html.replace(SECTIONS_PLACEHOLDER, list);
 }
 
 /**
@@ -1873,7 +2229,8 @@ function compareArticles(first, second) {
  * @throws {Error} When dated content does not fit its structure, a date is not real, or `updated:` is not a date.
  */
 function collectArticles(contentDir) {
-  const collection = { articles: [], drafts: [], skipped: [] };
+  const collection = { articles: [], drafts: [], skipped: [], pages: readPageFolders(contentDir) };
+  const sectionDirs = sectionFolders(collection.pages);
 
   /**
    * Visit one directory.
@@ -1888,7 +2245,7 @@ function collectArticles(contentDir) {
         visit(filePath);
       } else if (name.endsWith('.md')) {
         const date = datedPathDate(contentDir, filePath);
-        const result = readArticle(filePath, sectionCategory(contentDir, filePath));
+        const result = readArticle(filePath, sectionCategory(contentDir, filePath, sectionDirs));
         if (result.article !== null) {
           result.article.date = date;
           collection.articles.push(result.article);
@@ -2029,6 +2386,8 @@ function resolveOptions(options) {
     environment: process.env,
     terminal: Boolean(process.stderr.isTTY),
     dated: new Map(),
+    sectionLists: new Map(),
+    sectionArticles: new Map(),
   };
   for (const name of ['contentDir', 'templatesDir', 'buildDir', 'stripImageMetadata', 'defaultLang', 'logger', 'homeDir', 'environment', 'terminal']) {
     if (given[name] !== undefined) {
@@ -2206,7 +2565,7 @@ function renderIndex(articles, settings, templates) {
     }
   }
   const indexFile = path.join(settings.buildDir, 'index.html');
-  return finishPage(fillDatedLists(html, indexFile, settings.defaultLang, settings), indexFile, settings, templates.footer);
+  return finishPage(fillSectionLists(fillDatedLists(html, indexFile, settings.defaultLang, settings), indexFile, settings), indexFile, settings, templates.footer);
 }
 
 /**
@@ -2267,7 +2626,7 @@ function renderArticle(article, settings, templates) {
     indexFile: path.join(settings.buildDir, 'index.html'),
   };
   const html = fillArticleTemplate(templates.article, article, target, settings);
-  return { file: file, html: finishPage(fillDatedLists(html, file, lang, settings), file, settings, templates.footer) };
+  return { file: file, html: finishPage(fillSectionLists(fillDatedLists(html, file, lang, settings), file, settings), file, settings, templates.footer) };
 }
 
 /**
@@ -2395,7 +2754,7 @@ function renderTemplatePage(page, articles, settings, templates) {
   let html = fill(page.html, 'categories', generateCategoriesHtml(articles, settings.contentDir));
   html = fill(fill(html, 'logoHref', 'index.html'), 'lang', settings.defaultLang);
   const file = path.join(settings.buildDir, page.name);
-  return { file: file, html: finishPage(fillDatedLists(html, file, settings.defaultLang, settings), file, settings, templates.footer) };
+  return { file: file, html: finishPage(fillSectionLists(fillDatedLists(html, file, settings.defaultLang, settings), file, settings), file, settings, templates.footer) };
 }
 
 /**
@@ -2502,7 +2861,8 @@ function generateSite(options) {
  * @param {Settings} settings - Build settings.
  * @returns {(BuildResult|null)} The published articles, or null when nothing was built
  *   (content directory just created, or no publishable articles).
- * @throws {Error} When the build directory is unsafe or a texts file is not valid JSON.
+ * @throws {Error} When the build directory is unsafe, a texts file is not valid JSON, or the two-level sections of the content
+ *   do not fit the `{{sections:…}}` lists of the templates (see checkSections).
  */
 function buildSite(settings) {
   if (!fs.existsSync(settings.contentDir)) {
@@ -2522,8 +2882,10 @@ function buildSite(settings) {
   }
 
   settings.dated = datedSectionsOfArticles(collection.articles, settings);
-  const stats = prepareBuildDirectory(settings);
   const templates = loadTemplates(settings.templatesDir, recipientTemplateName(settings));
+  checkSections(collection.pages, templates, settings);
+  settings.sectionArticles = sectionArticlesOfPages(collection.articles, collection.pages, settings);
+  const stats = prepareBuildDirectory(settings);
   fs.writeFileSync(path.join(settings.buildDir, 'index.html'), renderIndex(collection.articles, settings, templates));
   for (const templatePage of templates.pages) {
     const rendered = renderTemplatePage(templatePage, collection.articles, settings, templates);
@@ -3272,12 +3634,22 @@ function datedSectionsOfPlan(collection, plan, settings) {
  *
  * @param {Settings} settings - Build settings with `languages`.
  * @returns {(BuildResult|null)} The published translations, or null when nothing was published.
- * @throws {Error} When the build directory is unsafe, a texts file is not valid JSON, or a template page is named `404.html`.
+ * @throws {Error} When the build directory is unsafe, a texts file is not valid JSON, a template page is named `404.html`,
+ *   the content has two-level sections (which a multilingual site does not have), or a template names a section.
  */
 function generateMultilingualSite(settings) {
   const codes = [];
   for (const language of settings.languages) {
     codes.push(language.code);
+  }
+  const pages = readPageFolders(settings.contentDir);
+  for (const page of pages) {
+    if (page.sections.length > 0) {
+      throw new Error(
+        'Two-level sections are not available in a multilingual site: ' + contentPath(settings.contentDir, page.sections[0].dir) +
+          '/ is a section folder. Build a single-language site, or put the articles directly in the page folder.'
+      );
+    }
   }
   const collection = collectMultilingual(settings.contentDir, codes);
   const plan = planMultilingual(collection, settings);
@@ -3298,8 +3670,9 @@ function generateMultilingualSite(settings) {
     );
   }
 
-  const stats = prepareBuildDirectory(settings);
   const templates = loadTemplates(settings.templatesDir, recipientName);
+  checkSections(pages, templates, settings);
+  const stats = prepareBuildDirectory(settings);
   const texts = new Map();
   for (const code of codes) {
     texts.set(code, loadTexts(settings.templatesDir, code));
@@ -4342,6 +4715,7 @@ module.exports = {
   characterCode: characterCode,
   checkLanguages: checkLanguages,
   checkRecipients: checkRecipients,
+  checkSections: checkSections,
   checkTemplates: checkTemplates,
   closeList: closeList,
   collectArticles: collectArticles,
@@ -4387,6 +4761,7 @@ module.exports = {
   fillDatedLists: fillDatedLists,
   fillHomeArticle: fillHomeArticle,
   fillLinks: fillLinks,
+  fillSectionLists: fillSectionLists,
   fillTexts: fillTexts,
   findJpegOrientation: findJpegOrientation,
   findLeftoverPlaceholders: findLeftoverPlaceholders,
@@ -4401,6 +4776,9 @@ module.exports = {
   getImageSize: getImageSize,
   getJpegInfo: getJpegInfo,
   groupSortKey: groupSortKey,
+  hasSectionFolder: hasSectionFolder,
+  holdsArticleFolder: holdsArticleFolder,
+  holdsMarkdown: holdsMarkdown,
   inline: inline,
   insertAfterHeadStart: insertAfterHeadStart,
   insertBeforeBodyEnd: insertBeforeBodyEnd,
@@ -4434,6 +4812,7 @@ module.exports = {
   parseLanguageFileName: parseLanguageFileName,
   parseMarkdown: parseMarkdown,
   parseOrder: parseOrder,
+  parseSectionList: parseSectionList,
   parseSiteSettings: parseSiteSettings,
   parseTranslationSource: parseTranslationSource,
   parseUpdated: parseUpdated,
@@ -4443,6 +4822,7 @@ module.exports = {
   readEncryption: readEncryption,
   readExifOrientation: readExifOrientation,
   readJpegLayout: readJpegLayout,
+  readPageFolders: readPageFolders,
   readPublicPages: readPublicPages,
   readUInt16: readUInt16,
   readUInt32: readUInt32,
@@ -4466,7 +4846,12 @@ module.exports = {
   rootOf: rootOf,
   runCli: runCli,
   sealForRecipients: sealForRecipients,
+  sectionArticlesOfPages: sectionArticlesOfPages,
   sectionCategory: sectionCategory,
+  sectionFolderOfFile: sectionFolderOfFile,
+  sectionFolders: sectionFolders,
+  sectionListError: sectionListError,
+  sectionListHtml: sectionListHtml,
   sectionSortKey: sectionSortKey,
   sectionText: sectionText,
   setRecipientField: setRecipientField,
