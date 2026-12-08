@@ -1859,16 +1859,6 @@ function compareDatedEntries(first, second) {
 }
 
 /**
- * Give a link target back as it is: the target of a link in an intro is not used, only its text.
- *
- * @param {string} target - Link target from Markdown.
- * @returns {string} The same target.
- */
-function keepTarget(target) {
-  return target;
-}
-
-/**
  * Whether a line of an article body is a paragraph of the page: it is not empty, and it is not a footnote
  * definition, a heading, a list item or a line with only an image (see `renderMarkdown`).
  *
@@ -1886,7 +1876,7 @@ function isParagraphLine(line) {
  * The first paragraph of an article body as plain text, for the preview of
  * `{{latest:section}}`. As in the page, every line of text is a paragraph.
  * Emphasis, links, code marks, footnote references and raw HTML tags are
- * removed; the text of a link stays.
+ * removed; the text of a link stays (the target of a link is not used).
  *
  * @param {string} body - Markdown body of the article.
  * @returns {string} The text, or an empty string when the article has no paragraph.
@@ -1895,7 +1885,7 @@ function introOfBody(body) {
   for (const line of normalizeNewlines(body).split('\n')) {
     const trimmed = line.trim();
     if (isParagraphLine(trimmed)) {
-      return inline(trimmed, keepTarget, noFootnotes()).replace(/<[^>]*>/g, '').replace(/\[\^[\w-]+\]/g, '').replace(/\s+/g, ' ').trim();
+      return inline(trimmed, String, noFootnotes()).replace(/<[^>]*>/g, '').replace(/\[\^[\w-]+\]/g, '').replace(/\s+/g, ' ').trim();
     }
   }
   return '';

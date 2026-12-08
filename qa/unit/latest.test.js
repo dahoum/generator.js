@@ -293,7 +293,7 @@ test('the older list of a section with one article is empty', oneArticle);
  */
 function errors() {
   const unknown = makeSite({ 'templates/index.html': '{{latest:news}}', 'public/keep.txt': 'kept' });
-  assertBuildFails(build, unknown, ['The list news expects dated content; content/news/ is not a section of the site.', 'templates/index.html']);
+  assertBuildFails(build, unknown, ['The list news expects dated content; content/news/ is not a section of the site. It is named in templates/index.html.']);
   assert.strictEqual(built(unknown, 'keep.txt'), 'kept');
   const older = makeSite({ 'templates/archive.html': '{{dated:news:older}}', 'public/keep.txt': 'kept' });
   assertBuildFails(build, older, ['The list news expects dated content', 'templates/archive.html']);
@@ -302,7 +302,7 @@ function errors() {
     'content/updates/hardware/README.md': '---\ntitle: Hardware\n---\nBoards.',
     'public/keep.txt': 'kept',
   });
-  assertBuildFails(build, undated, ['The list updates expects dated content; content/updates/hardware/ is undated.', 'templates/index.html']);
+  assertBuildFails(build, undated, ['The list updates expects dated content; content/updates/hardware/ is undated. It is named in templates/index.html.']);
   assert.strictEqual(built(undated, 'keep.txt'), 'kept');
   const wrongEnding = makeSite({ 'templates/index.html': '{{latest:updates:older}}', 'public/keep.txt': 'kept' });
   assertBuildFails(build, wrongEnding, ['The list updates:older expects dated content; content/updates:older/ is not a section']);
