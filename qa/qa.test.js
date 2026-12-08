@@ -47,6 +47,7 @@ function helpAndArguments() {
     'Safari and the real Google Chrome',
     'safaridriver --enable',
     'Node 22 or newer',
+    'Output.log',
   ]) {
     assert.ok(qa.HELP.includes(words), words);
   }
@@ -121,3 +122,58 @@ function durationsAndTypeScript() {
   assert.strictEqual(settings.compilerOptions.noEmit, true);
 }
 test('qa.js reports durations, and runs TypeScript with qa/tsconfig.json', durationsAndTypeScript);
+
+/**
+ * A command run for --all shows its output and appends it to the log, both streams, and gives its exit code;
+ * a command that cannot be started gives 1 and says so in the log.
+ *
+ * @returns {Promise<void>} Resolves when the checks are done.
+ */
+async function loggedCommand() {
+  const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'qa-log-'));
+  const logFile = path.join(directory, 'Output.log');
+  fs.writeFileSync(logFile, 'first\n');
+  const shown = { stdout: '', stderr: '' };
+  /**
+   * Keep what the command writes on its standard output.
+   *
+   * @param {string} text - The text.
+   * @returns {void}
+   */
+  function writeOut(text) {
+    shown.stdout += text;
+  }
+  /**
+   * Keep what the command writes on its standard error.
+   *
+   * @param {string} text - The text.
+   * @returns {void}
+   */
+  function writeError(text) {
+    shown.stderr += text;
+  }
+  const terminal = { stdout: { write: writeOut }, stderr: { write: writeError } };
+  const code = await qa.runLogged(
+    process.execPath,
+    ['-e', 'process.stdout.write("out\\n"); process.stderr.write("error\\n"); process.exit(3)'],
+    logFile,
+    terminal
+  );
+  assert.strictEqual(code, 3);
+  assert.deepStrictEqual(shown, { stdout: 'out\n', stderr: 'error\n' });
+  const logged = fs.readFileSync(logFile, 'utf8');
+  assert.ok(logged.startsWith('first\n'), logged);
+  assert.ok(logged.includes('out\n'), logged);
+  assert.ok(logged.includes('error\n'), logged);
+  assert.strictEqual(await qa.runLogged(process.execPath, ['-e', 'process.exit(0)'], logFile, terminal), 0);
+  assert.strictEqual(await qa.runLogged(process.execPath, ['-e', 'process.kill(process.pid, "SIGTERM")'], logFile, terminal), 1);
+  assert.strictEqual(await qa.runLogged(path.join(directory, 'no-such-program'), [], logFile, terminal), 1);
+  assert.ok(fs.readFileSync(logFile, 'utf8').includes('could not be started'));
+  const printed = [];
+  const print = qa.loggedPrint(printed.push.bind(printed), logFile);
+  print('a line');
+  assert.deepStrictEqual(printed, ['a line']);
+  assert.ok(fs.readFileSync(logFile, 'utf8').endsWith('a line\n'));
+  fs.rmSync(directory, { recursive: true, force: true });
+}
+test('qa.js --all shows the output of each check and writes it to Output.log', loggedCommand);

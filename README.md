@@ -534,7 +534,7 @@ runner, without dependencies. `qa/qa.js` runs the checks in three ways:
 |---|---|---|
 | `node qa/qa.js` | anywhere | Nothing: it prints the help, with what the other two run, where, and how long they take. |
 | `node qa/qa.js --partial`, also `npm test` | any computer with Node 18 or newer, without the network and without a browser; Claude in the cloud; a site before each build | The fast checks, about 5 seconds: every `*.test.js` of `qa/`. These are the unit tests (`qa/unit/`), among them the encryption round trip and the check that no name, mail address or key of a recipient is published; the style check (`qa/style.test.js`); and the tests of the QA tools (`qa/tools/`, `qa/qa.test.js`). |
-| `node qa/qa.js --all`, also `npm run qa` | the Mac only, with Node 22 or newer | Every check, about 10 minutes with 8 cores or more, in this order, up to the first that fails: `--partial`, the TypeScript check, the coverage, the real browsers, the mutation run. |
+| `node qa/qa.js --all`, also `npm run qa` | the Mac only, with Node 22 or newer | Every check, about 10 minutes with 8 cores or more, in this order, up to the first that fails: `--partial`, the TypeScript check, the coverage, the real browsers, the mutation run. It writes everything it prints, and the output of every check, to `Output.log` at the root of generator.js (ignored by Git): the file to upload when a check fails. |
 
 The checks of `--all` after `--partial`:
 
