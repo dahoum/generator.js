@@ -207,6 +207,27 @@ const YEAR_FOLDER = /^\d{4}$/;
 const SECTIONS_PLACEHOLDER = /{{sections:([^{}]+)}}/g;
 
 /**
+ * `{{latest:section}}`, the preview of the newest dated article of a section.
+ *
+ * @type {RegExp}
+ */
+const LATEST_PLACEHOLDER = /{{latest:([^{}]+)}}/g;
+
+/**
+ * `{{dated:section}}` and `{{dated:section:older}}`, the list of the dated articles of a section.
+ *
+ * @type {RegExp}
+ */
+const DATED_PLACEHOLDER = /{{dated:([^{}]+)}}/g;
+
+/**
+ * Both of the above, for the check of the templates.
+ *
+ * @type {RegExp}
+ */
+const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
+
+/**
  * @typedef {Object} Footnote
  * @property {number} number - Shown number: the position of the first reference among all footnotes.
  * @property {number} references - How many references to the footnote have been rendered so far.
@@ -296,6 +317,9 @@ const SECTIONS_PLACEHOLDER = /{{sections:([^{}]+)}}/g;
  * @property {string} title - Title of the article.
  * @property {string} file - Where the page of the article is written.
  * @property {string} lang - Language of the page in a multilingual site; an empty string in a single-language site, where the entry is for every language.
+ * @property {string} image - Where the image of the article (`image:` in the frontmatter) is published, or an empty string for an article without one.
+ * @property {string} explanation - The `explanation:` of the article, or an empty string.
+ * @property {string} intro - The first paragraph of the article as plain text, not escaped, or an empty string.
  */
 
 /**
@@ -1614,10 +1638,72 @@ function fillDateFields(html, name, date, lang) {
 }
 
 /**
+ * The ending of the name in `{{dated:section:older}}`: the list without the newest article.
+ *
+ * @type {string}
+ */
+const OLDER_ENDING = ':older';
+
+/**
+ * Why a name in `{{dated:name}}` or `{{latest:name}}` is not a section of dated content.
+ *
+ * @param {string} name - Section folder.
+ * @param {Settings} settings - Build settings, with the dated sections.
+ * @returns {string} The message of the error, or an empty string when the section is fine.
+ */
+function datedSectionProblem(name, settings) {
+  const section = settings.dated.get(name);
+  const folder = path.basename(settings.contentDir) + '/' + name + '/';
+  if (section === undefined) {
+    return 'The list ' + name + ' expects dated content; ' + folder + ' is not a section of the site.';
+  }
+  if (section.undated.length > 0) {
+    return 'The list ' + name + ' expects dated content; ' + section.undated[0] + ' is undated.';
+  }
+  return '';
+}
+
+/**
+ * The dated articles of a section for a page: the articles of the language of the page, newest first.
+ *
+ * @param {string} name - Section folder.
+ * @param {string} lang - Language of the page.
+ * @param {Settings} settings - Build settings, with the dated sections.
+ * @returns {Array<DatedEntry>} The entries; none for a section without dated articles.
+ * @throws {Error} When the section does not exist or holds undated articles.
+ */
+function datedEntriesOfPage(name, lang, settings) {
+  const problem = datedSectionProblem(name, settings);
+  if (problem !== '') {
+    throw new Error(problem);
+  }
+  const entries = [];
+  for (const entry of settings.dated.get(name).entries) {
+    if (entry.lang === '' || entry.lang === lang) {
+      entries.push(entry);
+    }
+  }
+  return entries;
+}
+
+/**
+ * The date box of an article: the `<time>` element with the short month and the day.
+ *
+ * @param {DatedEntry} entry - The article.
+ * @param {Intl.DateTimeFormat} monthNames - Formatter for the short month, from `dateFormatter`.
+ * @returns {string} HTML.
+ */
+function dateBoxHtml(entry, monthNames) {
+  return '<time class="home-update-date" datetime="' + entry.date + '">' +
+    '<span class="home-update-month">' + shortMonthName(monthNames, entry.date) + '</span>' +
+    '<span class="home-update-day">' + String(Number(entry.date.slice(8))) + '</span></time>';
+}
+
+/**
  * The list of dated articles of a section: the `<li>` elements for the `<ul>`
  * of the template, newest first, with a heading `<li>` for every year.
  *
- * @param {string} name - Section folder, as written in `{{dated:name}}`.
+ * @param {string} name - What stands after `dated:`: the section folder, or the section folder and `:older` for the list without the newest article.
  * @param {string} pageFile - Where the page with the placeholder is written.
  * @param {string} lang - Language of that page.
  * @param {Settings} settings - Build settings, with the dated sections.
@@ -1625,29 +1711,22 @@ function fillDateFields(html, name, date, lang) {
  * @throws {Error} When the section does not exist or holds undated articles.
  */
 function datedListHtml(name, pageFile, lang, settings) {
-  const section = settings.dated.get(name);
-  const folder = path.basename(settings.contentDir) + '/' + name + '/';
-  if (section === undefined) {
-    throw new Error('The list ' + name + ' expects dated content; ' + folder + ' is not a section of the site.');
-  }
-  if (section.undated.length > 0) {
-    throw new Error('The list ' + name + ' expects dated content; ' + section.undated[0] + ' is undated.');
+  let entries;
+  if (name.endsWith(OLDER_ENDING)) {
+    entries = datedEntriesOfPage(name.slice(0, -OLDER_ENDING.length), lang, settings).slice(1);
+  } else {
+    entries = datedEntriesOfPage(name, lang, settings);
   }
   const monthNames = dateFormatter(lang, { month: 'short' });
   const lines = [];
   let year;
-  for (const entry of section.entries) {
-    if (entry.lang !== '' && entry.lang !== lang) {
-      continue;
-    }
+  for (const entry of entries) {
     if (entry.date.slice(0, 4) !== year) {
       year = entry.date.slice(0, 4);
       lines.push('<li class="home-updates-year">' + year + '</li>');
     }
     lines.push(
-      '<li class="home-update"><time class="home-update-date" datetime="' + entry.date + '">' +
-        '<span class="home-update-month">' + shortMonthName(monthNames, entry.date) + '</span>' +
-        '<span class="home-update-day">' + String(Number(entry.date.slice(8))) + '</span></time>' +
+      '<li class="home-update">' + dateBoxHtml(entry, monthNames) +
         '<a class="home-update-name" href="' + relativeUrl(path.dirname(pageFile), entry.file) + '">' + entry.title + '</a></li>'
     );
   }
@@ -1655,27 +1734,105 @@ function datedListHtml(name, pageFile, lang, settings) {
 }
 
 /**
- * Fill every `{{dated:section}}` of a page with the list of the dated articles of the section.
+ * The preview of the newest dated article of a section: a link with the date
+ * box and the title, the image of the article and its intro.
+ *
+ * @param {string} name - Section folder, as written in `{{latest:name}}`.
+ * @param {string} pageFile - Where the page with the placeholder is written.
+ * @param {string} lang - Language of that page.
+ * @param {Settings} settings - Build settings, with the dated sections.
+ * @returns {string} HTML, one element per line; empty for a section without dated articles in the language of the page.
+ * @throws {Error} When the section does not exist or holds undated articles.
+ */
+function latestPreviewHtml(name, pageFile, lang, settings) {
+  const entries = datedEntriesOfPage(name, lang, settings);
+  if (entries.length === 0) {
+    return '';
+  }
+  const entry = entries[0];
+  const pageDirectory = path.dirname(pageFile);
+  const lines = [
+    '<a class="update-preview" href="' + relativeUrl(pageDirectory, entry.file) + '">',
+    '<span class="home-update update-preview-header">' + dateBoxHtml(entry, dateFormatter(lang, { month: 'short' })) +
+      '<span class="home-update-name update-preview-name">' + entry.title + '</span></span>',
+  ];
+  if (entry.image !== '') {
+    let alt = entry.explanation;
+    if (alt === '') {
+      alt = entry.title;
+    }
+    lines.push(
+      '<img class="update-preview-image" src="' + relativeUrl(pageDirectory, entry.image) + '" alt="' + escapeQuotes(escapeHtml(alt)) + '">'
+    );
+  }
+  let intro = escapeHtml(entry.intro);
+  if (intro !== '') {
+    intro += '&nbsp;';
+  }
+  lines.push('<span class="update-preview-intro">' + intro + '<span class="update-preview-more">&rarr;</span></span>');
+  lines.push('</a>');
+  return lines.join('\n');
+}
+
+/**
+ * Fill every `{{latest:section}}` and `{{dated:section}}` of a page: the preview of the newest dated article of
+ * the section, and the list of its dated articles.
  *
  * @param {string} html - The page.
  * @param {string} pageFile - Where the page is written.
  * @param {string} lang - Language of the page.
  * @param {Settings} settings - Build settings, with the dated sections.
- * @returns {string} The page with the lists filled in.
- * @throws {Error} When a list names a section that does not exist or holds undated articles.
+ * @returns {string} The page with the previews and the lists filled in.
+ * @throws {Error} When a placeholder names a section that does not exist or holds undated articles.
  */
 function fillDatedLists(html, pageFile, lang, settings) {
+  /**
+   * The preview for one placeholder.
+   *
+   * @param {string} match - The placeholder.
+   * @param {string} name - The section after `latest:`.
+   * @returns {string} The preview.
+   */
+  function preview(match, name) {
+    return latestPreviewHtml(name, pageFile, lang, settings);
+  }
+
   /**
    * The list for one placeholder.
    *
    * @param {string} match - The placeholder.
-   * @param {string} name - The section after `dated:`.
+   * @param {string} name - The section after `dated:`, with `:older` or without.
    * @returns {string} The list.
    */
   function list(match, name) {
     return datedListHtml(name, pageFile, lang, settings);
   }
-  return html.replace(/{{dated:([^{}]+)}}/g, list);
+  return html.replace(LATEST_PLACEHOLDER, preview).replace(DATED_PLACEHOLDER, list);
+}
+
+/**
+ * Check the lists and previews of dated articles that the templates name,
+ * before anything is built: every section must be a section folder of the
+ * content directory and hold dated articles only.
+ *
+ * @param {Templates} templates - The templates: `index.html`, `article.html` and the template pages are searched.
+ * @param {Settings} settings - Build settings, with the dated sections.
+ * @returns {void}
+ * @throws {Error} Naming the template: a section that does not exist or holds undated articles.
+ */
+function checkDatedLists(templates, settings) {
+  for (const template of searchedTemplates(templates)) {
+    for (const match of template.html.matchAll(DATED_OR_LATEST_PLACEHOLDER)) {
+      let name = match[2];
+      if (match[1] === 'dated' && name.endsWith(OLDER_ENDING)) {
+        name = name.slice(0, -OLDER_ENDING.length);
+      }
+      const problem = datedSectionProblem(name, settings);
+      if (problem !== '') {
+        throw new Error(problem + ' It is named in ' + path.basename(settings.templatesDir) + '/' + template.name + '.');
+      }
+    }
+  }
 }
 
 /**
@@ -1702,6 +1859,64 @@ function compareDatedEntries(first, second) {
 }
 
 /**
+ * Whether a line of an article body is a paragraph of the page: it is not empty, and it is not a footnote
+ * definition, a heading, a list item or a line with only an image (see `renderMarkdown`).
+ *
+ * @param {string} line - A line of the body, trimmed.
+ * @returns {boolean} True for a paragraph.
+ */
+function isParagraphLine(line) {
+  if (line === '' || FOOTNOTE_DEFINITION.test(line)) {
+    return false;
+  }
+  return !/^#{1,6}\s+/.test(line) && !/^[-*]\s+/.test(line) && !/^\d+[.)]\s+/.test(line) && !/^!\[([^\]]*)\]\(([^)]+)\)$/.test(line);
+}
+
+/**
+ * The first paragraph of an article body as plain text, for the preview of
+ * `{{latest:section}}`. As in the page, every line of text is a paragraph.
+ * Emphasis, links, code marks, footnote references and raw HTML tags are
+ * removed; the text of a link stays (the target of a link is not used).
+ *
+ * @param {string} body - Markdown body of the article.
+ * @returns {string} The text, or an empty string when the article has no paragraph.
+ */
+function introOfBody(body) {
+  for (const line of normalizeNewlines(body).split('\n')) {
+    const trimmed = line.trim();
+    if (isParagraphLine(trimmed)) {
+      return inline(trimmed, String, noFootnotes()).replace(/<[^>]*>/g, '').replace(/\[\^[\w-]+\]/g, '').replace(/\s+/g, ' ').trim();
+    }
+  }
+  return '';
+}
+
+/**
+ * The entry of a dated article in the lists and previews of its section.
+ *
+ * @param {Article} article - The dated article.
+ * @param {string} file - Where the page of the article is written.
+ * @param {string} lang - Language of the page, or an empty string in a single-language site.
+ * @param {string} articleDir - Where the `images/` and `pdfs/` of the article are published.
+ * @returns {DatedEntry} The entry.
+ */
+function datedEntry(article, file, lang, articleDir) {
+  let image = '';
+  if (article.image !== '') {
+    image = path.join(articleDir, article.image);
+  }
+  return {
+    date: article.date,
+    title: article.title,
+    file: file,
+    lang: lang,
+    image: image,
+    explanation: article.explanation,
+    intro: introOfBody(article.body),
+  };
+}
+
+/**
  * The sections of a single-language site with their dated and undated articles.
  *
  * @param {Array<Article>} articles - The published articles.
@@ -1725,12 +1940,12 @@ function datedSectionsOfArticles(articles, settings) {
     if (article.date === '') {
       section.undated.push(contentPath(settings.contentDir, location.articleDir) + '/');
     } else {
-      section.entries.push({
-        date: article.date,
-        title: article.title,
-        file: path.join(settings.buildDir, location.relativeDir, location.folderName + '.html'),
-        lang: '',
-      });
+      section.entries.push(datedEntry(
+        article,
+        path.join(settings.buildDir, location.relativeDir, location.folderName + '.html'),
+        '',
+        path.join(settings.buildDir, location.articleRelativePath)
+      ));
     }
   }
   for (const section of sections.values()) {
@@ -1929,6 +2144,23 @@ function sectionListError(text, templateName) {
 }
 
 /**
+ * The templates in which placeholders of lists are searched and filled: `index.html`, `article.html` and the template pages.
+ *
+ * @param {Templates} templates - The templates.
+ * @returns {Array<TemplatePage>} Name and contents of each.
+ */
+function searchedTemplates(templates) {
+  const searched = [
+    { name: 'index.html', html: templates.index },
+    { name: 'article.html', html: templates.article },
+  ];
+  for (const page of templates.pages) {
+    searched.push(page);
+  }
+  return searched;
+}
+
+/**
  * Check the two-level sections of the content against the templates, before
  * anything is built: every `{{sections:…}}` of the templates names sections
  * that have a folder, a page that a list names holds sections only, and every
@@ -1944,15 +2176,8 @@ function sectionListError(text, templateName) {
  */
 function checkSections(pages, templates, settings) {
   const contentName = path.basename(settings.contentDir);
-  const searched = [
-    { name: 'index.html', html: templates.index },
-    { name: 'article.html', html: templates.article },
-  ];
-  for (const page of templates.pages) {
-    searched.push(page);
-  }
   const named = new Map();
-  for (const template of searched) {
+  for (const template of searchedTemplates(templates)) {
     for (const match of template.html.matchAll(SECTIONS_PLACEHOLDER)) {
       const list = parseSectionList(match[1], template.name);
       settings.sectionLists.set(match[1], list);
@@ -2884,6 +3109,7 @@ function buildSite(settings) {
   settings.dated = datedSectionsOfArticles(collection.articles, settings);
   const templates = loadTemplates(settings.templatesDir, recipientTemplateName(settings));
   checkSections(collection.pages, templates, settings);
+  checkDatedLists(templates, settings);
   settings.sectionArticles = sectionArticlesOfPages(collection.articles, collection.pages, settings);
   const stats = prepareBuildDirectory(settings);
   fs.writeFileSync(path.join(settings.buildDir, 'index.html'), renderIndex(collection.articles, settings, templates));
@@ -3620,7 +3846,7 @@ function datedSectionsOfPlan(collection, plan, settings) {
         continue;
       }
       for (const page of files) {
-        dated.entries.push({ date: group.date, title: group.translations.get(page[0]).title, file: page[1], lang: page[0] });
+        dated.entries.push(datedEntry(group.translations.get(page[0]), page[1], page[0], path.join(settings.buildDir, 'media', group.id)));
       }
     }
     dated.entries.sort(compareDatedEntries);
@@ -3672,6 +3898,7 @@ function generateMultilingualSite(settings) {
 
   const templates = loadTemplates(settings.templatesDir, recipientName);
   checkSections(pages, templates, settings);
+  checkDatedLists(templates, settings);
   const stats = prepareBuildDirectory(settings);
   const texts = new Map();
   for (const code of codes) {
@@ -4759,6 +4986,9 @@ module.exports = {
   fillArticleTemplate: fillArticleTemplate,
   fillDateFields: fillDateFields,
   fillDatedLists: fillDatedLists,
+  checkDatedLists: checkDatedLists,
+  introOfBody: introOfBody,
+  latestPreviewHtml: latestPreviewHtml,
   fillHomeArticle: fillHomeArticle,
   fillLinks: fillLinks,
   fillSectionLists: fillSectionLists,
