@@ -23,6 +23,13 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 
 /**
+ * The log of --all: everything --all prints, and the output of every check it runs, for the
+ * owner to upload when a check fails.
+ * @type {string}
+ */
+const OUTPUT_LOG = path.join(ROOT, 'Output.log');
+
+/**
  * The TypeScript check of the JSDoc against the code, as npx runs it: the
  * compiler and the types of Node land in the cache of npx, never in the
  * project; the shell of npx finds the types next to the compiler.
@@ -58,6 +65,7 @@ const HELP = [
   'node qa/qa.js --all                                                       npm run qa',
   '  Every check, on the Mac only: about 10 minutes with 8 cores or more, most of it the mutation run.',
   '  It stops at the first check that fails.',
+  '  It writes everything it prints to Output.log, at the root of generator.js: the file to upload.',
   '  1. --partial.',
   '  2. TypeScript checks the JSDoc against the code (qa/tsconfig.json): npx fetches',
   '     typescript@7 and @types/node@22 into its cache, nothing is installed in the project.',
@@ -144,16 +152,124 @@ function runCommand(command, commandArguments) {
 }
 
 /**
+ * Where the output of a command is shown: the process, or a stand-in in the tests.
+ * @typedef {object} Terminal
+ * @property {Writer} stdout - The standard output.
+ * @property {Writer} stderr - The standard error.
+ */
+
+/**
+ * Something text can be written to.
+ * @typedef {object} Writer
+ * @property {(text: string) => void} write - Writes the text.
+ */
+
+/**
+ * Run a command, with its output on the terminal and in a log file as it comes.
+ *
+ * @param {string} command - The program.
+ * @param {Array<string>} commandArguments - Its arguments.
+ * @param {string} logFile - The file the output is appended to.
+ * @param {Terminal} terminal - Where the output is shown.
+ * @returns {Promise<number>} The exit code; 1 when the command cannot be started or ends by a signal.
+ */
+function runLogged(command, commandArguments, logFile, terminal) {
+  /**
+   * Start the command, and resolve with its exit code when it ends.
+   *
+   * @param {(code: number) => void} resolve - Gives the exit code.
+   * @returns {void}
+   */
+  function started(resolve) {
+    const child = childProcess.spawn(command, commandArguments, { cwd: ROOT, stdio: ['inherit', 'pipe', 'pipe'] });
+    /**
+     * Show a piece of the standard output and log it.
+     *
+     * @param {Buffer} chunk - The piece.
+     * @returns {void}
+     */
+    function standardOutput(chunk) {
+      const text = chunk.toString('utf8');
+      terminal.stdout.write(text);
+      fs.appendFileSync(logFile, text);
+    }
+    /**
+     * Show a piece of the standard error and log it.
+     *
+     * @param {Buffer} chunk - The piece.
+     * @returns {void}
+     */
+    function standardError(chunk) {
+      const text = chunk.toString('utf8');
+      terminal.stderr.write(text);
+      fs.appendFileSync(logFile, text);
+    }
+    /**
+     * The command could not be started.
+     *
+     * @param {Error} error - Why.
+     * @returns {void}
+     */
+    function failed(error) {
+      const text = command + ' could not be started: ' + error.message + '\n';
+      terminal.stderr.write(text);
+      fs.appendFileSync(logFile, text);
+      resolve(1);
+    }
+    /**
+     * The command ended.
+     *
+     * @param {number|null} code - Its exit code, or null when a signal ended it.
+     * @returns {void}
+     */
+    function closed(code) {
+      if (code === null) {
+        resolve(1);
+      } else {
+        resolve(code);
+      }
+    }
+    child.stdout.on('data', standardOutput);
+    child.stderr.on('data', standardError);
+    child.on('error', failed);
+    child.on('close', closed);
+  }
+  return new Promise(started);
+}
+
+/**
+ * A print that also appends each line to a log file.
+ *
+ * @param {(line: string) => void} print - Writes one line.
+ * @param {string} logFile - The file each line is appended to.
+ * @returns {(line: string) => void} The print that logs.
+ */
+function loggedPrint(print, logFile) {
+  /**
+   * Write one line, and log it.
+   *
+   * @param {string} line - The line.
+   * @returns {void}
+   */
+  function printAndLog(line) {
+    print(line);
+    fs.appendFileSync(logFile, line + '\n');
+  }
+  return printAndLog;
+}
+
+/**
  * The checks of --partial: the test files of qa/, with the short report of
  * the dot reporter, so that the log of a build stays short.
  *
  * @param {(line: string) => void} print - Writes one line.
- * @returns {number} The exit code.
+ * @param {(command: string, commandArguments: Array<string>) => number | Promise<number>} run - Runs a command and gives its exit code.
+ * @returns {Promise<number>} The exit code.
  */
-function runPartial(print) {
+async function runPartial(print, run) {
   const start = Date.now();
   const files = testFiles(__dirname);
-  const code = runCommand(process.execPath, ['--test', '--test-reporter=dot'].concat(files));
+  const code = await run(process.execPath, ['--test', '--test-reporter=dot'].concat(files));
   if (code === 0) {
     print('qa.js --partial: the tests of ' + files.length + ' files passed in ' + duration(Date.now() - start) + '.');
   } else {
@@ -184,49 +300,62 @@ async function runBrowsers(print) {
  * on the Mac: the browser check drives the Safari of the Mac.
  *
  * @param {string} platform - The platform of the computer, as `process.platform` gives it.
- * @param {(line: string) => void} print - Writes one line.
+ * @param {(line: string) => void} terminalPrint - Writes one line on the terminal; on the Mac each line also goes to Output.log.
  * @returns {Promise<number>} The exit code.
  */
-async function runAll(platform, print) {
+async function runAll(platform, terminalPrint) {
   if (platform !== 'darwin') {
-    print('qa.js --all runs only on the Mac, with its Safari; this computer is ' + platform + '. Here: node qa/qa.js --partial');
+    terminalPrint('qa.js --all runs only on the Mac, with its Safari; this computer is ' + platform + '. Here: node qa/qa.js --partial');
     return 1;
   }
+  fs.writeFileSync(OUTPUT_LOG, '');
+  const print = loggedPrint(terminalPrint, OUTPUT_LOG);
+  print('qa.js --all, ' + new Date().toISOString() + ', Node ' + process.version + ', log: ' + OUTPUT_LOG);
   if (typeof WebSocket !== 'function') {
     print('qa.js --all needs Node 22 or newer, whose WebSocket drives Google Chrome; this is Node ' + process.version + '.');
     return 1;
   }
   /**
+   * Run a command, with its output on the terminal and in Output.log.
+   *
+   * @param {string} command - The program.
+   * @param {Array<string>} commandArguments - Its arguments.
+   * @returns {Promise<number>} The exit code.
+   */
+  function run(command, commandArguments) {
+    return runLogged(command, commandArguments, OUTPUT_LOG, process);
+  }
+  /**
    * The TypeScript check.
    *
-   * @returns {number} The exit code.
+   * @returns {Promise<number>} The exit code.
    */
   function runTypeScript() {
-    return runCommand('npx', TYPESCRIPT);
+    return run('npx', TYPESCRIPT);
   }
   /**
    * The coverage.
    *
-   * @returns {number} The exit code.
+   * @returns {Promise<number>} The exit code.
    */
   function runCoverage() {
-    return runCommand('npm', ['run', '--silent', 'coverage']);
+    return run('npm', ['run', '--silent', 'coverage']);
   }
   /**
    * The mutation run.
    *
-   * @returns {number} The exit code.
+   * @returns {Promise<number>} The exit code.
    */
   function runMutation() {
-    return runCommand('npm', ['run', '--silent', 'mutation']);
+    return run('npm', ['run', '--silent', 'mutation']);
   }
   /**
    * The checks of --partial.
    *
-   * @returns {number} The exit code.
+   * @returns {Promise<number>} The exit code.
    */
   function partial() {
-    return runPartial(print);
+    return runPartial(print, run);
   }
   /**
    * The browser check.
@@ -273,7 +402,7 @@ async function runAll(platform, print) {
  */
 async function main(commandArguments, platform, print) {
   if (commandArguments.length === 1 && commandArguments[0] === '--partial') {
-    return runPartial(print);
+    return runPartial(print, runCommand);
   }
   if (commandArguments.length === 1 && commandArguments[0] === '--all') {
     return runAll(platform, print);
@@ -314,7 +443,10 @@ if (require.main === module) {
 module.exports = {
   HELP: HELP,
   TYPESCRIPT: TYPESCRIPT,
+  OUTPUT_LOG: OUTPUT_LOG,
   duration: duration,
+  loggedPrint: loggedPrint,
   main: main,
+  runLogged: runLogged,
   testFiles: testFiles,
 };
