@@ -19,7 +19,7 @@ Options (all optional):
 |---|---|---|
 | `rootDir` | current directory | |
 | `contentDir` | `<rootDir>/content` | Markdown articles |
-| `templatesDir` | `<rootDir>/templates` | `index.html`, `article.html`, `style.css` (required), `footer.html`; the folders `images/`, `icons/` and `fonts/` are copied to the build directory |
+| `templatesDir` | `<rootDir>/templates` | `index.html`, `article.html`, `style.css` (required), `footer.html`, and every other `.html` as a page of its own (see [Template pages](#template-pages)); the folders `images/`, `icons/` and `fonts/` are copied to the build directory |
 | `buildDir` | `<rootDir>/public` | **Deleted and rebuilt on every run.** Must not contain the sources. |
 | `siteUrl` | – | Base URL. Without it, social-media tags get relative URLs and a warning is printed. |
 | `stripImageMetadata` | `true` | Removes EXIF (incl. GPS), XMP, IPTC, comments and PNG text chunks from published images. Pixels, ICC colour profiles and the photo's orientation are kept. Source files are not modified. |
@@ -41,7 +41,7 @@ Frontmatter:
 
 ```
 ---
-category: Renewable Energy   # required
+category: Renewable Energy   # default: the section folder (see below)
 title: The Grid              # required
 authors: Jane Doe
 image: images/1.jpeg         # hero image and og:image
@@ -53,6 +53,16 @@ draft: true                  # do not publish
 updated: 2026-12-08          # the day the article was last corrected, yyyy-mm-dd (see Dated content)
 ---
 ```
+
+The category is the heading of the article in the table of contents. An article
+without `category:` takes its section, the first folder below `content/`, as its
+category: the words of the folder name, written with a capital first letter each and
+a space between them (`-` and `_` separate the words), so `capabilities` is
+`Capabilities` and `renewable-energy` is `Renewable Energy`. A `category:` in the
+frontmatter overrides the section, also for a single article of a section. A
+Markdown file directly in `content/`, which has no section, still needs a `category:`.
+The folder `home` gives the category `Home` (see below). A multilingual site has no
+categories: its sections have name files.
 
 ### Dated content
 
@@ -66,8 +76,8 @@ content/updates/2026/12/06/weekly-update/README.md   →   public/updates/2026/1
 
 - A folder of exactly four digits directly under a section starts a date; the
   month and the day are folders of two digits, and an article folder follows.
-  The date comes from the path only, and the section is the category (in a
-  single-language site the frontmatter still names the `category`).
+  The date comes from the path only, and the section is the category (as for every
+  article without `category:`).
 - The date must be a real date of the calendar (`2026/02/30` is not). A path
   that does not fit the structure, or a date that does not exist, stops the build
   with an error that names the path, for example
@@ -86,7 +96,7 @@ content/updates/2026/12/06/weekly-update/README.md   →   public/updates/2026/1
   undated: the day it was last corrected, written by hand. A value that is no
   real date written that way stops the build and names the file.
 
-An article with `category: Home` fills `{{homeTitle}}`, `{{homeImage}}` and
+An article with the category `Home`, from `category: Home` or from the folder `home`, fills `{{homeTitle}}`, `{{homeImage}}` and
 `{{homeParagraph1}}` … `{{homeParagraph4}}` in `index.html`.
 
 ## Templates
@@ -96,11 +106,11 @@ An article with `category: Home` fills `{{homeTitle}}`, `{{homeImage}}` and
 | `{{title}}`, `{{authors}}`, `{{explanation}}`, `{{image}}`, `{{content}}` | article fields (template lines for empty optional fields are removed) |
 | `{{date}}`, `{{dateIso}}` | the date of a dated article: as text in the language of the page (`6 December 2026`, German `6. Dezember 2026`, written by `Intl.DateTimeFormat`), and as `2026-12-06` for `<time datetime>` |
 | `{{updated}}`, `{{updatedIso}}` | the same for the `updated:` date |
-| `{{dated:section}}` | the list of the dated articles of a section (see below); in every template that is built with the page: `index.html` and `article.html`, not in `footer.html` |
+| `{{dated:section}}` | the list of the dated articles of a section (see below); in every template that is built with the page: `index.html`, `article.html` and the template pages, not in `footer.html` |
 | `{{ogImage}}`, `{{ogImageWidth}}`, `{{ogImageHeight}}`, `{{ogUrl}}` | social-media tags |
 | `{{lang}}` | article language |
 | `{{logoHref}}` | link to the home page |
-| `{{categories}}` | table of contents (index only) |
+| `{{categories}}` | table of contents (`index.html` and the template pages) |
 | `{{footer}}` | contents of `templates/footer.html` |
 | `{{root}}` | relative path from the page to the site root (`""`, `"../"`, …), usable in templates and the footer |
 
@@ -141,10 +151,49 @@ becomes
 ```
 
 - The month is the short month name of the language (`Dec`, German `Dez`), the day has no leading zero.
+  September has three letters: `Intl.DateTimeFormat` writes `Sept` in British English, and
+  `sept` or `sept.` in French, Spanish, Romanian, Latvian and Estonian; these become `Sep`
+  and `sep`, so that every date box has the same width. Any other name stays as
+  `Intl.DateTimeFormat` writes it (German `Sep`, Dutch `sep`, Italian `set`, Hungarian `szept.`).
 - A section without dated articles gives an empty list.
 - The list expects dated content: when the section holds a published undated article, the build stops
   with `The list updates expects dated content; content/updates/hardware/ is undated.` A name that is no
   section folder of the content directory stops it too. Drafts, notes and files that are not published do not count.
+
+### Template pages
+
+Every `.html` file of `templates/` is built as a page at the top of the site, in
+addition to `index.html`: `templates/capabilities.html` becomes
+`capabilities.html`, next to `index.html`. They are the pages that are not
+articles, such as the `home.html`, `capabilities.html` and `controller.html` of an
+encrypted site. These templates are not built as pages:
+
+- `index.html`, which is the home page, with its own placeholders (`{{homeTitle}}`, `{{homeImage}}`, `{{homeParagraph1}}` … `{{homeParagraph4}}`, and
+  in a multilingual site `{{languageRedirect}}`);
+- `article.html`, which is filled once per article, and `footer.html`, which goes into every page;
+- the template named `recipient` in `generator.yaml` (`welcome.html` in the example
+  below), which is filled once per recipient (also when the site is built plain);
+- files in folders of `templates/` (`images/`, `icons/`, `fonts/`, `texts/`), and files that do not end in `.html`.
+
+A template page gets the placeholders of the home page that make sense on every page:
+`{{root}}`, `{{lang}}`, `{{logoHref}}` (the link to `index.html`), `{{footer}}`,
+`{{categories}}` (the table of contents), `{{dated:section}}`, and, in a multilingual
+site, `{{text.key}}`, `{{link:section/article}}`, `{{languageSwitch}}`,
+`{{alternateLinks}}` and `{{languageRedirect}}` (empty: only the home page redirects).
+It gets no article fields (`{{title}}`, `{{content}}`, …) and no home article fields
+(`{{homeTitle}}` and the others). A placeholder that stays unfilled is a warning that
+names the page.
+
+In a single-language site, the page has the language `defaultLang`. In a multilingual
+site, the page is built once per language, at the top of the folder of each language
+(`capabilities.html` and `english/capabilities.html`), with its texts, and the language
+switch leads from one to the other. The multilingual site writes `404.html` itself, so a
+template of that name stops the build with an error, before the build directory is touched;
+rename the template.
+
+On an encrypted site (see below) the template pages are encrypted like every other page,
+unless `generator.yaml` names one as an exception. The log of the build counts them
+(`Generated 2 page(s) from templates`).
 
 ## Markdown
 
@@ -214,7 +263,8 @@ content/
 ```
 
 - Article frontmatter: `title` (required), `authors`, `image`, `explanation`,
-  `order`, `toc`, `draft`, and `home: true` for the home page article. No `category`.
+  `order`, `toc`, `draft`, and `home: true` for the home page article. No `category`
+  (the sections give the headings).
 - Section files: `title` (required) and `order`. Text below the frontmatter is
   the section's introduction: on the home page it appears between the section
   heading and the article links, one `<p class="section-text">` per paragraph.
@@ -257,14 +307,15 @@ recipients:
   required. No name, family name or mail address appears unencrypted anywhere
   in the published site.
 - `exceptions:` names templates of `templates/` that are not encrypted with
-  the content key of the site. Every page it does not name is encrypted.
+  the content key of the site. Every page it does not name is encrypted, the
+  template pages (`home.html`, `capabilities.html`, …) included.
   - `public`: the page is published unencrypted, and it is the visible page
     around every encrypted page: a visitor without a key sees it wherever they
     land. At most one template is public; its page must be built at the top of
     the site (today only `index.html` is) and must have `<head>` and
     `</body>`. In a multilingual site, the home page of every language is
     public, and each is the visible page of the pages of its language.
-  - `recipient`: the template is filled once per recipient, with `{{name}}`,
+  - `recipient`: the template is no page of the site; it is filled once per recipient, with `{{name}}`,
     `{{family}}`, `{{mail}}`, `{{root}}` and `{{lang}}` (the language of the
     site), and each copy is encrypted with the key of its recipient alone, so
     that no other recipient can read it. The public page shows it to the

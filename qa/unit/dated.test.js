@@ -146,16 +146,16 @@ test('parseUpdated accepts a real date as yyyy-mm-dd and names the file otherwis
  * @returns {void}
  */
 function updatedInArticles() {
-  const single = generator.parseArticleSource('---\ncategory: C\ntitle: T\nupdated: 2026-12-08\n---\nBody', '/c/a.md');
+  const single = generator.parseArticleSource('---\ncategory: C\ntitle: T\nupdated: 2026-12-08\n---\nBody', '/c/a.md', '');
   assert.strictEqual(single.article.updated, '2026-12-08');
   assert.strictEqual(single.article.date, '');
-  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\n---\nBody', '/c/a.md').article.updated, '');
+  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\n---\nBody', '/c/a.md', '').article.updated, '');
   const translation = generator.parseTranslationSource('---\ntitle: T\nupdated: 2026-12-08\n---\nBody', '/c/de-a.md', 'de');
   assert.strictEqual(translation.article.updated, '2026-12-08');
   assert.strictEqual(generator.parseTranslationSource('---\ntitle: T\n---\n', '/c/de-a.md', 'de').article.updated, '');
-  assertFails(generator.parseArticleSource, ['---\ncategory: C\ntitle: T\nupdated: soon\n---\n', '/c/a.md'], ['/c/a.md', 'updated: "soon"']);
+  assertFails(generator.parseArticleSource, ['---\ncategory: C\ntitle: T\nupdated: soon\n---\n', '/c/a.md', ''], ['/c/a.md', 'updated: "soon"']);
   assertFails(generator.parseTranslationSource, ['---\ntitle: T\nupdated: 2026-02-30\n---\n', '/c/de-a.md', 'de'], ['/c/de-a.md', 'updated: "2026-02-30"']);
-  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\nupdated: soon\ndraft: true\n---\n', '/c/a.md').draft, true);
+  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\nupdated: soon\ndraft: true\n---\n', '/c/a.md', '').draft, true);
 }
 test('articles read updated:, and an invalid value stops the build', updatedInArticles);
 

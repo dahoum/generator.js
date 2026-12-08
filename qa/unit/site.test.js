@@ -455,12 +455,12 @@ test('renderArticle removes lines of empty optional fields', minimalArticlePage)
  */
 function loadingTemplates() {
   const root = fixtures.makeSite();
-  const templates = generator.loadTemplates(path.join(root, 'templates'));
+  const templates = generator.loadTemplates(path.join(root, 'templates'), '');
   assert.strictEqual(templates.index, fixtures.INDEX_TEMPLATE);
   assert.strictEqual(templates.article, fixtures.ARTICLE_TEMPLATE);
   assert.strictEqual(templates.footer, '<footer><a href="{{root}}legal/impressum.html">Impressum</a></footer>');
   fs.unlinkSync(path.join(root, 'templates', 'footer.html'));
-  assert.strictEqual(generator.loadTemplates(path.join(root, 'templates')).footer, '');
+  assert.strictEqual(generator.loadTemplates(path.join(root, 'templates'), '').footer, '');
 }
 test('loadTemplates reads the templates and an optional footer', loadingTemplates);
 
