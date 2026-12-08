@@ -225,7 +225,7 @@ const DATED_PLACEHOLDER = /{{dated:([^{}]+)}}/g;
  *
  * @type {RegExp}
  */
-const DATED_OR_LATEST_PLACEHOLDER = /{{(?:dated|latest):([^{}]+)}}/g;
+const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
 
 /**
  * @typedef {Object} Footnote
@@ -1823,8 +1823,8 @@ function fillDatedLists(html, pageFile, lang, settings) {
 function checkDatedLists(templates, settings) {
   for (const template of searchedTemplates(templates)) {
     for (const match of template.html.matchAll(DATED_OR_LATEST_PLACEHOLDER)) {
-      let name = match[1];
-      if (name.endsWith(OLDER_ENDING)) {
+      let name = match[2];
+      if (match[1] === 'dated' && name.endsWith(OLDER_ENDING)) {
         name = name.slice(0, -OLDER_ENDING.length);
       }
       const problem = datedSectionProblem(name, settings);
