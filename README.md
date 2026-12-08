@@ -147,6 +147,8 @@ An article with the category `Home`, from `category: Home` or from the folder `h
 | `{{date}}`, `{{dateIso}}` | the date of a dated article: as text in the language of the page (`6 December 2026`, German `6. Dezember 2026`, written by `Intl.DateTimeFormat`), and as `2026-12-06` for `<time datetime>` |
 | `{{updated}}`, `{{updatedIso}}` | the same for the `updated:` date |
 | `{{dated:section}}` | the list of the dated articles of a section (see below); in every template that is built with the page: `index.html`, `article.html` and the template pages, not in `footer.html` |
+| `{{dated:section:older}}` | the same list without the newest article (see [The newest dated article](#the-newest-dated-article)) |
+| `{{latest:section}}` | the newest dated article of a section as a preview that links to it (see [The newest dated article](#the-newest-dated-article)); in the same templates as `{{dated:section}}` |
 | `{{sections:page/section,section,…}}` | the list of the undated articles of the named sections of a page, in that order, each with a heading (see [The list of sections](#the-list-of-sections)); in `index.html`, `article.html` and the template pages, not in `footer.html` |
 | `{{ogImage}}`, `{{ogImageWidth}}`, `{{ogImageHeight}}`, `{{ogUrl}}` | social-media tags |
 | `{{lang}}` | article language |
@@ -200,6 +202,61 @@ becomes
 - The list expects dated content: when the section holds a published undated article, the build stops
   with `The list updates expects dated content; content/updates/hardware/ is undated.` A name that is no
   section folder of the content directory stops it too. Drafts, notes and files that are not published do not count.
+
+### The newest dated article
+
+`{{latest:updates}}` is replaced by the newest dated article of the section folder `updates`, as a preview that
+links to the article: the date box and the title, the image, and the first paragraph. For a home page that shows
+the newest update on top as a focus, and the older ones below:
+
+```html
+{{latest:updates}}
+<ul class="home-updates-list">
+{{dated:updates:older}}
+</ul>
+```
+
+becomes
+
+```html
+<a class="update-preview" href="updates/2026/12/06/weekly-update.html">
+<span class="home-update update-preview-header"><time class="home-update-date" datetime="2026-12-06"><span class="home-update-month">Dec</span><span class="home-update-day">6</span></time><span class="home-update-name update-preview-name">Weekly Update</span></span>
+<img class="update-preview-image" src="updates/2026/12/06/weekly-update/images/p.jpg" alt="A PLCnext controller">
+<span class="update-preview-intro">This week we shipped the new release.&nbsp;<span class="update-preview-more">&rarr;</span></span>
+</a>
+<ul class="home-updates-list">
+<li class="home-updates-year">2026</li>
+<li class="home-update">…</li>
+</ul>
+```
+
+- The date box is written as in `{{dated:section}}`: the short month name of the language of the page, the day
+  without a leading zero, and September with three letters. The title is written as in the list.
+- The newest article is the first of the list: the newest date, and on the same day the first file name.
+- The image is the `image:` of the article, with the path as the article publishes it, relative to the page.
+  The `alt` text is the `explanation:` of the article, or its title when it has none. An article without `image:`
+  has no `<img>` line.
+- The intro is the first paragraph of the article as plain text, written HTML-safe: a line of text, as the page
+  shows it (so not a heading, a list item, a line with only an image, or a footnote definition). Emphasis,
+  links, code marks, footnote references and HTML tags are removed, and the text of a link stays. After the text
+  come `&nbsp;` and `<span class="update-preview-more">&rarr;</span>`; an article without a paragraph has the
+  arrow only.
+- `{{dated:section}}` keeps listing every dated article, the newest too, so a template that does not use
+  `{{latest:section}}` does not change. `{{dated:section:older}}` is the same list without the newest article, with
+  its year heading where the list starts; it is empty for a section with one article. The two go together
+  with `{{latest:section}}`: the newest on top, the older ones below, none twice.
+- A section without dated articles gives an empty string, and an empty list for `:older`.
+- In a multilingual site the preview is the newest article that exists in the language of the page, with its
+  own title, image, `explanation:`, intro and month names, and a link to the page of that language. An article that
+  exists in one language only is never shown on the page of another language. A language without dated articles
+  in the section gets an empty string. `{{dated:section:older}}` leaves out the same article.
+- It is filled in the same templates as `{{dated:section}}`: `index.html`, `article.html` and the template pages, not in
+  `footer.html`.
+- The errors are those of the list. The check runs before the build directory is touched, and names the template:
+  `The list news expects dated content; content/news/ is not a section of the site. It is named in templates/index.html.`
+  A name that is no section folder, a section that holds a published undated article, and a name with an
+  ending that no section has (`{{latest:updates:older}}`) stop the build. Drafts, notes and files that are not
+  published do not count.
 
 ### The list of sections
 
@@ -267,7 +324,7 @@ encrypted site. These templates are not built as pages:
 
 A template page gets the placeholders of the home page that make sense on every page:
 `{{root}}`, `{{lang}}`, `{{logoHref}}` (the link to `index.html`), `{{footer}}`,
-`{{categories}}` (the table of contents), `{{dated:section}}`, and, in a multilingual
+`{{categories}}` (the table of contents), `{{dated:section}}`, `{{latest:section}}`, and, in a multilingual
 site, `{{text.key}}`, `{{link:section/article}}`, `{{languageSwitch}}`,
 `{{alternateLinks}}` and `{{languageRedirect}}` (empty: only the home page redirects).
 It gets no article fields (`{{title}}`, `{{content}}`, …) and no home article fields
