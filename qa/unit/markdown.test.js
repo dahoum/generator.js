@@ -209,7 +209,7 @@ function images() {
       '<p><img src="article/images/a.jpg" alt="" class="article-inline-image"></p>',
       '<p><img src="article/images/b.jpg" alt="" class="article-inline-image"></p>',
       '<p><img src="https://x.org/c.jpg" alt="A &quot;c&quot; _d_" class="article-inline-image"></p>',
-      '<p class="article-explanation">A "c" <em>d</em></p>',
+      '<p class="article-caption">A "c" <em>d</em></p>',
       '<p><img src="/d.jpg" alt="" class="article-inline-image"></p>',
       '<p>!<a href="y.jpg">x</a> trailing</p>',
     ].join('\n')
@@ -226,7 +226,7 @@ function imageCaptions() {
   assert.strictEqual(
     generator.renderImage('A "_c_"', 'https://x.org/c.jpg', '/out', '/out/images', markLink),
     '<p><img src="https://x.org/c.jpg" alt="A &quot;_c_&quot;" class="article-inline-image"></p>\n' +
-      '<p class="article-explanation">A "<em>c</em>"</p>'
+      '<p class="article-caption">A "<em>c</em>"</p>'
   );
   assert.strictEqual(
     generator.renderImage('', 'images/sub/x.png', '/out/cat', '/out/cat/art/images', markLink),

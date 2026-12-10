@@ -111,7 +111,7 @@ function makeSite(extra) {
     'templates/article.html': ARTICLE,
     'templates/archive.html': '<html><body>{{latest:updates}}</body></html>',
     'content/updates/2026/12/06/weekly-update/README.md':
-      '---\ntitle: Weekly Update\nexplanation: A "controller" & more\nimage: images/p.jpg\n---\n## Heading\n\n![x](images/p.jpg)\n\n* item\n\nThis **week** we [shipped](https://example.com) `code` <b>and</b> A & B < C.[^1]\nSecond line.\n\n[^1]: A note.',
+      '---\ntitle: Weekly Update\ncaption: A "controller" & more\nimage: images/p.jpg\n---\n## Heading\n\n![x](images/p.jpg)\n\n* item\n\nThis **week** we [shipped](https://example.com) `code` <b>and</b> A & B < C.[^1]\nSecond line.\n\n[^1]: A note.',
     'content/updates/2026/12/06/weekly-update/images/p.jpg': fixtures.cameraJpeg(1),
     'content/updates/2026/12/05/earlier/README.md': '---\ntitle: Earlier\n---\nEarlier text.',
     'content/updates/2025/09/30/old/README.md': '---\ntitle: Old\n---\nOld text.',
@@ -213,7 +213,7 @@ function otherTemplates() {
 test('{{latest:section}} is filled in articles and template pages, with links relative to the page', otherTemplates);
 
 /**
- * Without an image no image element is written; the alt text is the explanation, or the title when there is none;
+ * Without an image no image element is written; the alt text is the caption, or the title when there is none;
  * an article without text gives a preview with the arrow only.
  *
  * @returns {void}
@@ -239,7 +239,7 @@ function imageAndIntro() {
     '</a></body></html>',
   ].join('\n'));
 }
-test('the preview has no image element without an image, and takes the alt text from the explanation or the title', imageAndIntro);
+test('the preview has no image element without an image, and takes the alt text from the caption or the title', imageAndIntro);
 
 /**
  * The newest article is the newest date; on the same day the file name decides, as in the list.
@@ -333,8 +333,8 @@ function previewFunction() {
     contentDir: '/site/content',
     templatesDir: '/site/templates',
     dated: new Map([['updates', { undated: [], entries: [
-      { date: '2026-12-06', title: 'En', file: '/b/english/updates/en.html', lang: 'en', image: '', explanation: '', intro: 'Hi' },
-      { date: '2026-12-05', title: 'De', file: '/b/updates/de.html', lang: 'de', image: '/b/media/p.jpg', explanation: '', intro: 'Hallo' },
+      { date: '2026-12-06', title: 'En', file: '/b/english/updates/en.html', lang: 'en', image: '', caption: '', intro: 'Hi' },
+      { date: '2026-12-05', title: 'De', file: '/b/updates/de.html', lang: 'de', image: '/b/media/p.jpg', caption: '', intro: 'Hallo' },
     ] }]]),
   };
   const german = generator.latestPreviewHtml('updates', '/b/index.html', 'de', settings);
@@ -367,7 +367,7 @@ function makeBilingualSite(extra) {
     'templates/texts/en.json': '{}',
     'content/updates/de-neuigkeiten.md': '---\ntitle: Neuigkeiten\n---\n',
     'content/updates/en-news.md': '---\ntitle: News\n---\n',
-    'content/updates/2026/12/06/weekly-update/de-wochenupdate.md': '---\ntitle: Wochenupdate\nimage: images/p.jpg\nexplanation: Ein Bild\n---\nDiese Woche.',
+    'content/updates/2026/12/06/weekly-update/de-wochenupdate.md': '---\ntitle: Wochenupdate\nimage: images/p.jpg\ncaption: Ein Bild\n---\nDiese Woche.',
     'content/updates/2026/12/06/weekly-update/en-weekly-update.md': '---\ntitle: Weekly Update\nimage: images/p.jpg\n---\nThis week.',
     'content/updates/2026/12/06/weekly-update/images/p.jpg': fixtures.cameraJpeg(1),
     'content/updates/2026/11/04/old/de-aelter.md': '---\ntitle: Älter\n---\nVorher.',

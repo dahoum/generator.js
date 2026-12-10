@@ -217,7 +217,7 @@ test('parseLanguageFileName reads <lang>-<slug>.md', languageFileNames);
  */
 function translationSources() {
   const full = generator.parseTranslationSource(
-    '﻿---\r\ntitle: T\r\nauthors: A\r\nimage: i.jpg\r\nexplanation: E\r\norder: 2\r\ntoc: false\r\nhome: true\r\n---\r\n  Body  ',
+    '﻿---\r\ntitle: T\r\nauthors: A\r\nimage: i.jpg\r\ncaption: E\r\norder: 2\r\ntoc: false\r\nhome: true\r\n---\r\n  Body  ',
     '/c/x.md',
     'de'
   );
@@ -227,7 +227,7 @@ function translationSources() {
       title: 'T',
       authors: 'A',
       image: 'i.jpg',
-      explanation: 'E',
+      caption: 'E',
       lang: 'de',
       order: 2,
       toc: false,
@@ -241,7 +241,7 @@ function translationSources() {
     skipReason: '',
   });
   const minimal = generator.parseTranslationSource('---\ntitle: T\nhome: yes\ntoc: no\n---', 'f.md', 'en').article;
-  assert.deepStrictEqual([minimal.authors, minimal.image, minimal.explanation, minimal.order, minimal.toc, minimal.home, minimal.body], ['', '', '', null, true, false, '']);
+  assert.deepStrictEqual([minimal.authors, minimal.image, minimal.caption, minimal.order, minimal.toc, minimal.home, minimal.body], ['', '', '', null, true, false, '']);
   assert.deepStrictEqual(generator.parseTranslationSource('plain', 'f.md', 'de'), {
     article: null,
     draft: false,

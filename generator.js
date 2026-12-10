@@ -346,7 +346,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @property {string} file - Where the page of the article is written.
  * @property {string} lang - Language of the page in a multilingual site; an empty string in a single-language site, where the entry is for every language.
  * @property {string} image - Where the image of the article (`image:` in the frontmatter) is published, or an empty string for an article without one.
- * @property {string} explanation - The `explanation:` of the article, or an empty string.
+ * @property {string} caption - The `caption:` of the article, or an empty string.
  * @property {string} intro - The first paragraph of the article as plain text, not escaped, or an empty string.
  */
 
@@ -362,7 +362,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @property {string} title - Article title (required frontmatter field).
  * @property {string} authors - Author line, or an empty string.
  * @property {string} image - Hero image path relative to the article folder, or an empty string.
- * @property {string} explanation - Caption and description, or an empty string.
+ * @property {string} caption - Caption, `alt` text and description, or an empty string.
  * @property {string} lang - Language code, or an empty string for the default.
  * @property {(number|null)} order - Position in the table of contents, or null.
  * @property {boolean} toc - Whether the article is listed in the table of contents.
@@ -1250,7 +1250,7 @@ function renderImage(alt, source, outputDir, articleImagesDir, linkHref) {
   }
   let html = '<p><img src="' + src + '" alt="' + escapeQuotes(alt) + '" class="article-inline-image"></p>';
   if (alt !== '') {
-    html += '\n<p class="article-explanation">' + inline(alt, linkHref, noFootnotes()) + '</p>';
+    html += '\n<p class="article-caption">' + inline(alt, linkHref, noFootnotes()) + '</p>';
   }
   return html;
 }
@@ -1384,6 +1384,23 @@ function fieldOrEmpty(fields, name) {
     return fields[name];
   }
   return '';
+}
+
+/**
+ * The `caption:` of an article. The field was once named `explanation:`; an
+ * article that still has `explanation:` stops the build, so that its caption
+ * is not lost without a word.
+ *
+ * @param {Object<string, string>} fields - Parsed frontmatter.
+ * @param {string} filePath - Path of the file, named in the error.
+ * @returns {string} The caption, or an empty string if the field is absent.
+ * @throws {Error} When the frontmatter has `explanation:`.
+ */
+function captionField(fields, filePath) {
+  if ('explanation' in fields) {
+    throw new Error(filePath + ': explanation: is no longer read. Write caption: instead, with the same text.');
+  }
+  return fieldOrEmpty(fields, 'caption');
 }
 
 /**
@@ -1787,7 +1804,7 @@ function latestPreviewHtml(name, pageFile, lang, settings) {
       '<span class="home-update-name update-preview-name">' + entry.title + '</span></span>',
   ];
   if (entry.image !== '') {
-    let alt = entry.explanation;
+    let alt = entry.caption;
     if (alt === '') {
       alt = entry.title;
     }
@@ -1941,7 +1958,7 @@ function datedEntry(article, file, lang, articleDir) {
     file: file,
     lang: lang,
     image: image,
-    explanation: article.explanation,
+    caption: article.caption,
     intro: introOfBody(article.body),
   };
 }
@@ -2388,7 +2405,7 @@ function parseArticleSource(source, filePath, defaultCategory) {
       title: fields.title,
       authors: fieldOrEmpty(fields, 'authors'),
       image: fieldOrEmpty(fields, 'image'),
-      explanation: fieldOrEmpty(fields, 'explanation'),
+      caption: captionField(fields, filePath),
       lang: fieldOrEmpty(fields, 'lang'),
       order: parseOrder(fieldOrEmpty(fields, 'order')),
       toc: fieldOrEmpty(fields, 'toc') !== 'false',
@@ -2918,10 +2935,10 @@ function fillArticleTemplate(template, article, target, settings) {
     html = html.replace(/^\s*<meta (property|name)="(og|twitter):image(:\w+)?"[^>]*>\s*$/gm, '');
   }
 
-  if (article.explanation !== '') {
-    html = fill(html, 'explanation', escapeQuotes(article.explanation));
+  if (article.caption !== '') {
+    html = fill(html, 'caption', escapeQuotes(article.caption));
   } else {
-    html = html.replace(/^\s*<p class="article-explanation">{{explanation}}<\/p>\s*$/gm, '');
+    html = html.replace(/^\s*<p class="article-caption">{{caption}}<\/p>\s*$/gm, '');
     html = html.replace(/^\s*<meta (property|name)="(og|twitter):description"[^>]*>\s*$/gm, '');
   }
 
@@ -2977,6 +2994,7 @@ function recipientTemplateName(settings) {
  * @param {string} templatesDir - Templates directory.
  * @param {string} recipientName - File name of the recipient template, which is no page, or an empty string for none.
  * @returns {Templates} Template contents; the footer is empty if footer.html does not exist.
+ * @throws {Error} When article.html still uses `{{explanation}}`.
  */
 function loadTemplates(templatesDir, recipientName) {
   const templates = {
@@ -2992,7 +3010,23 @@ function loadTemplates(templatesDir, recipientName) {
   for (const name of templatePageNames(templatesDir, recipientName)) {
     templates.pages.push({ name: name, html: fs.readFileSync(path.join(templatesDir, name), 'utf8') });
   }
+  refuseExplanationPlaceholder(templates.article, path.basename(templatesDir) + '/article.html');
   return templates;
+}
+
+/**
+ * Stop the build when the article template still uses `{{explanation}}`, the
+ * old name of `{{caption}}`: the placeholder would stay in every page unfilled.
+ *
+ * @param {string} html - Contents of the article template.
+ * @param {string} name - The template as the error names it, such as `templates/article.html`.
+ * @returns {void}
+ * @throws {Error} When the template contains `{{explanation}}`.
+ */
+function refuseExplanationPlaceholder(html, name) {
+  if (html.includes('{{explanation}}')) {
+    throw new Error(name + ' uses {{explanation}}, which is no longer filled. Write {{caption}} instead.');
+  }
 }
 
 /**
@@ -3294,7 +3328,7 @@ function parseTranslationSource(source, filePath, lang) {
       title: fields.title,
       authors: fieldOrEmpty(fields, 'authors'),
       image: fieldOrEmpty(fields, 'image'),
-      explanation: fieldOrEmpty(fields, 'explanation'),
+      caption: captionField(fields, filePath),
       lang: lang,
       order: parseOrder(fieldOrEmpty(fields, 'order')),
       toc: fieldOrEmpty(fields, 'toc') !== 'false',
