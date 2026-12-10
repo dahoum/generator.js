@@ -500,6 +500,22 @@ The links:
   address in lower case, so a link keeps working from build to build while
   the secret stays. Removing a recipient from `generator.yaml` closes their
   links with the next build; changing the secret closes every link.
+- `keys: monthly` in `generator.yaml` gives every recipient a new link each
+  month. The key is then HMAC-SHA-256 of the master secret and the text
+  `generator.js recipient key <YYYY-MM> <mail>`, with the month of the build
+  in the time zone Europe/Berlin and the mail address in lower case, such as
+  `generator.js recipient key 2026-12 ij@ivorjuechtern.de`. A mail address
+  holds no space, so this text is never that of a fixed key, nor that of
+  another month. The month is the month of the build, not of the calendar:
+  the links of a month work until the first build of a later month. Without
+  the line, or with `keys: fixed`, the keys stay as before, byte for byte. Any
+  other value stops the build with the line number. The log of the build
+  names the month (`Monthly keys of 2026-12.`), never a key.
+- `--links` and `recipientLinks` give the links of the month of the build. The
+  environment variable `GENERATOR_MONTH=2026-12` names another month, for the
+  links of the next month or for tests; it sets the month of a build too, so
+  leave it out of the build settings of the host. A value that is not
+  `YYYY-MM` stops the build.
 - The invitation, `<siteUrl>/#<key>`, opens the public page at the address
   of the site, which shows the welcome page of the recipient; its button leads
   on, for example to `home.html`.
@@ -516,6 +532,7 @@ The links:
   ```
   SITE_URL=https://example.com GENERATOR_SECRET=… node node_modules/generator.js/generator.js --links
   SITE_URL=https://example.com GENERATOR_SECRET=… node node_modules/generator.js/generator.js --links home.html
+  SITE_URL=https://example.com GENERATOR_SECRET=… GENERATOR_MONTH=2027-01 node node_modules/generator.js/generator.js --links
   ```
 
   This prints one line per recipient, `Ivor Jüchtern <ij@ivorjuechtern.de>: https://example.com/#…`.
@@ -553,7 +570,8 @@ What the loader does in the browser, with the Web Crypto API:
   the key and the visitor sees the public page, as without a key. A key kept
   by the version before, without its moment, counts as forgotten. The link
   itself does not expire: it works until the recipient leaves `generator.yaml`
-  or the secret changes.
+  or the secret changes, and with `keys: monthly` until the first build of a
+  later month.
 - It opens the envelope of the key. On an encrypted page, it decrypts the
   page; on the public page, the welcome page of the recipient. Before it shows
   the page, it fetches and decrypts the files of the site that the page refers
@@ -581,7 +599,7 @@ Limits:
   as safe as the host and the build.
 
 `generator.yaml` is read by a small parser of its own (the generator has no
-dependencies): comment lines, `encrypted: true` or `false`, the map
+dependencies): comment lines, `encrypted: true` or `false`, `keys: fixed` or `monthly`, the map
 `exceptions:` and the list `recipients:`, indented with spaces; values may
 stand in double or single quotes. Anything else, an unknown setting, a
 recipient without name, family name or mail, or a mail address listed twice
