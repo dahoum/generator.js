@@ -261,7 +261,7 @@ const RECIPIENTS = [
  */
 async function openingEnvelopes() {
   const content = await contentKey();
-  const envelopes = generator.sealForRecipients(content.bytes, { secret: SECRET, recipients: RECIPIENTS, exceptions: [] }, null, 'en').envelopes;
+  const envelopes = generator.sealForRecipients(content.bytes, { secret: SECRET, month: '', recipients: RECIPIENTS, exceptions: [] }, null, 'en').envelopes;
   const keyBytes = generator.recipientKey(SECRET, 'anna@example.com');
   const browser = browserWith('', new Map());
   const opened = await generator.openEnvelope(browser.window, keyBytes.toString('base64url'), envelopes);
@@ -422,7 +422,7 @@ const WELCOME = '<!DOCTYPE html>\n<html lang="{{lang}}"><h1>Welcome, {{name}} {{
  * @returns {{encrypted: Object, public: Object}} The data of both, as the pages pass it to the loader.
  */
 function pageData(key, html) {
-  const sealed = generator.sealForRecipients(key, { secret: SECRET, recipients: RECIPIENTS, exceptions: [] }, WELCOME, 'en');
+  const sealed = generator.sealForRecipients(key, { secret: SECRET, month: '', recipients: RECIPIENTS, exceptions: [] }, WELCOME, 'en');
   return {
     encrypted: { envelopes: sealed.envelopes, welcomes: {}, page: generator.encryptData(key, Buffer.from(html)).toString('base64url') },
     public: { envelopes: sealed.envelopes, welcomes: sealed.welcomes, page: '' },

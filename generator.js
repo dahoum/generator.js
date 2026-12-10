@@ -164,6 +164,34 @@ const MINIMUM_SECRET_LENGTH = 32;
 const RECIPIENT_KEY_LABEL = 'generator.js recipient key ';
 
 /**
+ * The values of `keys:` in generator.yaml: `fixed` keys stay from build to
+ * build; `monthly` keys change with the month of the build.
+ * @type {Array<string>}
+ */
+const KEY_KINDS = ['fixed', 'monthly'];
+
+/**
+ * The environment variable that names the month of the monthly keys,
+ * `YYYY-MM`, in place of the month of the build: for tests, and for links of
+ * another month.
+ * @type {string}
+ */
+const MONTH_VARIABLE = 'GENERATOR_MONTH';
+
+/**
+ * The form of a month of the monthly keys: `YYYY-MM`, with the month from 01 to 12.
+ * @type {RegExp}
+ */
+const MONTH_FORM = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+
+/**
+ * The time zone of the month of the build: the month of the monthly keys
+ * begins at midnight in Berlin.
+ * @type {string}
+ */
+const KEY_TIME_ZONE = 'Europe/Berlin';
+
+/**
  * Files and folders at the top of the build directory that an encrypted site
  * publishes plain: the style sheet, and the fonts it refers to.
  * @type {Array<string>}
@@ -453,6 +481,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
 /**
  * @typedef {Object} SiteSettings
  * @property {(boolean|null)} encrypted - The value of `encrypted:`, or null when generator.yaml does not set it.
+ * @property {string} keys - The value of `keys:`, `fixed` or `monthly`; `fixed` when generator.yaml does not set it.
  * @property {Array<Exception>} exceptions - The exceptions to the encryption, at most one of each kind.
  * @property {Array<Recipient>} recipients - The recipients, in the order of generator.yaml.
  */
@@ -460,6 +489,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
 /**
  * @typedef {Object} Encryption
  * @property {string} secret - The master secret.
+ * @property {string} month - The month of the monthly keys, `YYYY-MM`, or an empty string for fixed keys.
  * @property {Array<Recipient>} recipients - The recipients, at least one.
  * @property {Array<Exception>} exceptions - The exceptions to the encryption.
  */
@@ -4107,7 +4137,7 @@ function exceptionOf(exceptions, kind) {
 
 /**
  * Read generator.yaml. The parser knows the small part of YAML the file
- * needs: comment lines, `encrypted: true` or `false`, the map `exceptions:`
+ * needs: comment lines, `encrypted: true` or `false`, `keys: fixed` or `monthly`, the map `exceptions:`
  * of template names and kinds, and the list `recipients:` of `- name:`,
  * `family:` and `mail:`, indented with spaces. Anything else is an error that
  * names the line, so that a mistake can never switch encryption off unnoticed.
@@ -4117,7 +4147,7 @@ function exceptionOf(exceptions, kind) {
  * @throws {Error} Naming the line that is not understood or not valid.
  */
 function parseSiteSettings(text) {
-  const result = { encrypted: null, exceptions: [], recipients: [] };
+  const result = { encrypted: null, keys: 'fixed', exceptions: [], recipients: [] };
   const keys = new Set();
   let block = null;
   let recipient = null;
@@ -4166,6 +4196,11 @@ function parseSiteSettings(text) {
           throw settingsError(number, 'encrypted must be true or false.');
         }
         result.encrypted = value === 'true';
+      } else if (line[3] === 'keys') {
+        if (!KEY_KINDS.includes(value)) {
+          throw settingsError(number, 'keys must be fixed or monthly.');
+        }
+        result.keys = value;
       } else if (SETTINGS_BLOCKS.includes(line[3])) {
         if (value !== '') {
           throw settingsError(number, 'the ' + line[3] + ' follow on the next lines.');
@@ -4226,7 +4261,47 @@ function readEncryption(settings) {
       throw settingsError(exception.line, 'the template ' + exception.name + ' is not in ' + settings.templatesDir + '/.');
     }
   }
-  return { secret: secret.trim(), recipients: siteSettings.recipients, exceptions: siteSettings.exceptions };
+  let month = '';
+  if (siteSettings.keys === 'monthly') {
+    month = keyMonth(settings.environment, new Date());
+  }
+  return { secret: secret.trim(), month: month, recipients: siteSettings.recipients, exceptions: siteSettings.exceptions };
+}
+
+/**
+ * The month of a moment in Berlin, `YYYY-MM`: the month of a build.
+ *
+ * @param {Date} moment - The moment, such as the start of the build.
+ * @returns {string} The month, such as `2026-12`.
+ */
+function buildMonth(moment) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: KEY_TIME_ZONE, year: 'numeric', month: '2-digit' }).formatToParts(moment);
+  /** @type {Object<string, string>} */
+  const fields = {};
+  for (const part of parts) {
+    fields[part.type] = part.value;
+  }
+  return fields.year + '-' + fields.month;
+}
+
+/**
+ * The month of the monthly keys: the month named in GENERATOR_MONTH, or else
+ * the month of the build in Berlin.
+ *
+ * @param {Object<string, (string|undefined)>} environment - Environment variables.
+ * @param {Date} moment - The start of the build.
+ * @returns {string} The month, `YYYY-MM`.
+ * @throws {Error} When GENERATOR_MONTH is set and is no month of the form `YYYY-MM`.
+ */
+function keyMonth(environment, moment) {
+  const named = environment[MONTH_VARIABLE];
+  if (named === undefined || named === '') {
+    return buildMonth(moment);
+  }
+  if (!MONTH_FORM.test(named)) {
+    throw new Error(MONTH_VARIABLE + ' must name a month as YYYY-MM, such as 2026-12.');
+  }
+  return named;
 }
 
 /**
@@ -4290,6 +4365,36 @@ function recipientKey(secret, mail) {
 }
 
 /**
+ * The monthly key of a recipient: HMAC-SHA-256 of the master secret and
+ * `generator.js recipient key <YYYY-MM> <mail address in lower case>`. A mail
+ * address holds no space, so the text is never the text of a fixed key, nor
+ * that of another month and mail address.
+ *
+ * @param {string} secret - The master secret.
+ * @param {string} mail - The mail address of the recipient.
+ * @param {string} month - The month, `YYYY-MM`.
+ * @returns {Buffer} The key, 32 bytes.
+ */
+function monthlyRecipientKey(secret, mail, month) {
+  return crypto.createHmac('sha256', secret).update(RECIPIENT_KEY_LABEL + month + ' ' + mail.toLowerCase()).digest();
+}
+
+/**
+ * The key of a recipient of an encrypted site: the monthly key when the site
+ * has monthly keys, the fixed key otherwise.
+ *
+ * @param {Encryption} encryption - The master secret and the month of the keys.
+ * @param {string} mail - The mail address of the recipient.
+ * @returns {Buffer} The key, 32 bytes.
+ */
+function keyOfRecipient(encryption, mail) {
+  if (encryption.month === '') {
+    return recipientKey(encryption.secret, mail);
+  }
+  return monthlyRecipientKey(encryption.secret, mail, encryption.month);
+}
+
+/**
  * The identifier of the envelope of a key: the first 8 bytes of the SHA-256 of
  * the key, in base64url. It names no recipient.
  *
@@ -4345,7 +4450,7 @@ function recipientPage(template, recipient, lang) {
 function sealForRecipients(contentKey, encryption, template, lang) {
   const sealed = { envelopes: {}, welcomes: {} };
   for (const recipient of encryption.recipients) {
-    const key = recipientKey(encryption.secret, recipient.mail);
+    const key = keyOfRecipient(encryption, recipient.mail);
     const id = envelopeId(key);
     sealed.envelopes[id] = encryptData(key, contentKey).toString('base64url');
     if (template !== null) {
@@ -4847,6 +4952,20 @@ function encryptBuild(settings, encryption) {
       String(encryption.recipients.length) + ' recipient(s); ' + String(publics.files.size) +
       ' public page(s), style.css and fonts/ stay plain.'
   );
+  logKeyMonth(settings.logger, encryption);
+}
+
+/**
+ * Name the month of monthly keys in the log, never a key.
+ *
+ * @param {Logger} logger - Where messages go.
+ * @param {Encryption} encryption - The month of the keys.
+ * @returns {void}
+ */
+function logKeyMonth(logger, encryption) {
+  if (encryption.month !== '') {
+    logger.log('Monthly keys of ' + encryption.month + '.');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -4857,7 +4976,8 @@ function encryptBuild(settings, encryption) {
  * The personal link of every recipient of an encrypted site. Without a page,
  * the link is the invitation: it opens the address of the site, the public
  * page, which shows the recipient page. With a page, such as `home.html` for
- * a newsletter, the link opens that page directly. The links are never part
+ * a newsletter, the link opens that page directly. With monthly keys, the
+ * links are those of the month of the build, or of GENERATOR_MONTH. The links are never part
  * of a build: run this on your own computer, with the master secret in the
  * environment.
  *
@@ -4886,9 +5006,10 @@ function recipientLinks(options, page) {
       name: recipient.name,
       family: recipient.family,
       mail: recipient.mail,
-      link: address + '#' + recipientKey(encryption.secret, recipient.mail).toString('base64url'),
+      link: address + '#' + keyOfRecipient(encryption, recipient.mail).toString('base64url'),
     });
   }
+  logKeyMonth(settings.logger, encryption);
   return links;
 }
 
@@ -5064,6 +5185,9 @@ module.exports = {
   readUInt16: readUInt16,
   readUInt32: readUInt32,
   recipientKey: recipientKey,
+  monthlyRecipientKey: monthlyRecipientKey,
+  buildMonth: buildMonth,
+  keyMonth: keyMonth,
   recipientLinks: recipientLinks,
   recipientPage: recipientPage,
   recipientTemplateName: recipientTemplateName,

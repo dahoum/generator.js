@@ -198,12 +198,13 @@ function makeEncryptedSite() {
 function readsValidSettings() {
   assert.deepStrictEqual(generator.parseSiteSettings(TECHNOLOGY_SETTINGS), {
     encrypted: true,
+    keys: 'fixed',
     exceptions: TECHNOLOGY_EXCEPTIONS,
     recipients: [IVOR],
   });
-  assert.deepStrictEqual(generator.parseSiteSettings(''), { encrypted: null, exceptions: [], recipients: [] });
-  assert.deepStrictEqual(generator.parseSiteSettings('encrypted: false'), { encrypted: false, exceptions: [], recipients: [] });
-  assert.deepStrictEqual(generator.parseSiteSettings('recipients:\nexceptions:\nencrypted: true\n'), { encrypted: true, exceptions: [], recipients: [] });
+  assert.deepStrictEqual(generator.parseSiteSettings(''), { encrypted: null, keys: 'fixed', exceptions: [], recipients: [] });
+  assert.deepStrictEqual(generator.parseSiteSettings('encrypted: false'), { encrypted: false, keys: 'fixed', exceptions: [], recipients: [] });
+  assert.deepStrictEqual(generator.parseSiteSettings('recipients:\nexceptions:\nencrypted: true\n'), { encrypted: true, keys: 'fixed', exceptions: [], recipients: [] });
   assert.deepStrictEqual(
     generator.parseSiteSettings(
       [
@@ -228,6 +229,7 @@ function readsValidSettings() {
     ),
     {
       encrypted: false,
+      keys: 'fixed',
       exceptions: [{ name: '404.html', kind: 'public', line: 13 }, { name: 'my-welcome_2.html', kind: 'recipient', line: 16 }],
       recipients: [
         { name: 'Jüchtern, Ivor', family: 'Jüchtern', mail: 'IJ@IvorJuechtern.de', line: 4 },
@@ -396,6 +398,7 @@ function readingEncryption() {
   fs.writeFileSync(path.join(root, 'generator.yaml'), WITHOUT_EXCEPTIONS);
   assert.deepStrictEqual(generator.readEncryption(settingsFor(root, { GENERATOR_SECRET: SECRET })), {
     secret: SECRET,
+    month: '',
     recipients: [{ name: 'Ivor', family: 'Jüchtern', mail: 'ij@ivorjuechtern.de', line: 3 }],
     exceptions: [],
   });
@@ -406,6 +409,7 @@ function readingEncryption() {
   fixtures.writeFiles(root, { 'generator.yaml': TECHNOLOGY_SETTINGS, 'templates/index.html': '', 'templates/welcome.html': '' });
   assert.deepStrictEqual(generator.readEncryption(settingsFor(root, { GENERATOR_SECRET: SECRET })), {
     secret: SECRET,
+    month: '',
     recipients: [IVOR],
     exceptions: TECHNOLOGY_EXCEPTIONS,
   });
@@ -512,7 +516,7 @@ test('recipientPage fills the template with the fields of one recipient', recipi
 function sealingForRecipients() {
   const contentKey = crypto.randomBytes(32);
   const anna = { name: 'Anna', family: 'Example', mail: 'Anna@Example.com', line: 9 };
-  const encryption = { secret: SECRET, recipients: [IVOR, anna], exceptions: [] };
+  const encryption = { secret: SECRET, month: '', recipients: [IVOR, anna], exceptions: [] };
   const template = '<h1>{{name}}</h1>';
   const sealed = generator.sealForRecipients(contentKey, encryption, template, 'en');
   const ivorKey = generator.recipientKey(SECRET, 'ij@ivorjuechtern.de');
@@ -544,7 +548,7 @@ function sealingForRecipients() {
   const withoutTemplate = generator.sealForRecipients(contentKey, encryption, null, 'en');
   assert.deepStrictEqual(Object.keys(withoutTemplate.envelopes), ids);
   assert.deepStrictEqual(withoutTemplate.welcomes, {});
-  assert.deepStrictEqual(generator.sealForRecipients(contentKey, { secret: SECRET, recipients: [], exceptions: [] }, template, 'en'), { envelopes: {}, welcomes: {} });
+  assert.deepStrictEqual(generator.sealForRecipients(contentKey, { secret: SECRET, month: '', recipients: [], exceptions: [] }, template, 'en'), { envelopes: {}, welcomes: {} });
 }
 test('sealForRecipients gives every recipient an envelope and a recipient page of their own', sealingForRecipients);
 
@@ -766,7 +770,7 @@ function encryptingBuilds() {
   });
   const settings = settingsFor(root, {});
   const ivor = { name: 'Ivor', family: 'Jüchtern', mail: 'ij@ivorjuechtern.de', line: 6 };
-  const encryption = { secret: SECRET, recipients: [ivor, { name: 'Anna', family: 'Example', mail: 'a@b.c', line: 9 }], exceptions: TECHNOLOGY_EXCEPTIONS };
+  const encryption = { secret: SECRET, month: '', recipients: [ivor, { name: 'Anna', family: 'Example', mail: 'a@b.c', line: 9 }], exceptions: TECHNOLOGY_EXCEPTIONS };
   generator.encryptBuild(settings, encryption);
   assert.deepStrictEqual(settings.logger.logs, ['Encrypted 1 page(s) and 1 other file(s) for 2 recipient(s); 1 public page(s), style.css and fonts/ stay plain.']);
   assert.deepStrictEqual(settings.logger.warnings, ['WARNING: Unfilled placeholder(s) {{other}} in welcome.html']);
@@ -787,13 +791,13 @@ function encryptingBuilds() {
 
   fixtures.writeFiles(root, { 'public/index.html': publicPage, 'public/home.html': '<p>Home</p>' });
   const withoutRecipientPage = settingsFor(root, {});
-  generator.encryptBuild(withoutRecipientPage, { secret: SECRET, recipients: [ivor], exceptions: [TECHNOLOGY_EXCEPTIONS[0]] });
+  generator.encryptBuild(withoutRecipientPage, { secret: SECRET, month: '', recipients: [ivor], exceptions: [TECHNOLOGY_EXCEPTIONS[0]] });
   assert.deepStrictEqual(pageData(fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8')).welcomes, {});
   assert.deepStrictEqual(withoutRecipientPage.logger.warnings, []);
 
   fixtures.writeFiles(root, { 'public/index.html': publicPage });
   const withoutPublicPage = settingsFor(root, {});
-  generator.encryptBuild(withoutPublicPage, { secret: SECRET, recipients: [ivor], exceptions: [] });
+  generator.encryptBuild(withoutPublicPage, { secret: SECRET, month: '', recipients: [ivor], exceptions: [] });
   assert.ok(fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8').startsWith('<!DOCTYPE html>\n<html>\n<head>\n<meta name="robots" content="noindex">\n'));
   assert.ok(withoutPublicPage.logger.logs[0].endsWith('; 0 public page(s), style.css and fonts/ stay plain.'));
 
@@ -833,7 +837,7 @@ function encryptingBuilds() {
      * @returns {void}
      */
     function encryptMissing() {
-      generator.encryptBuild(settings, { secret: SECRET, recipients: [ivor], exceptions: [] });
+      generator.encryptBuild(settings, { secret: SECRET, month: '', recipients: [ivor], exceptions: [] });
     },
     { code: 'ENOENT', syscall: 'scandir' }
   );
@@ -1187,3 +1191,143 @@ function commandLineProcess() {
   assert.ok(unknown.stderr.startsWith('Error: Unknown argument(s) --link'));
 }
 test('node generator.js --links prints the links and builds nothing', commandLineProcess);
+
+/**
+ * The monthly key: an HMAC of the month and the mail address, other than the fixed key and other in every month.
+ *
+ * @returns {void}
+ */
+function monthlyKeys() {
+  const key = generator.monthlyRecipientKey(SECRET, 'IJ@IvorJuechtern.de', '2026-12');
+  assert.deepStrictEqual(key, crypto.createHmac('sha256', SECRET).update('generator.js recipient key 2026-12 ij@ivorjuechtern.de').digest());
+  assert.strictEqual(key.length, 32);
+  assert.notDeepStrictEqual(key, generator.recipientKey(SECRET, 'ij@ivorjuechtern.de'));
+  assert.notDeepStrictEqual(key, generator.monthlyRecipientKey(SECRET, 'ij@ivorjuechtern.de', '2027-01'));
+  assert.notDeepStrictEqual(key, generator.monthlyRecipientKey(SECRET + '!', 'ij@ivorjuechtern.de', '2026-12'));
+  assert.notDeepStrictEqual(key, generator.monthlyRecipientKey(SECRET, 'anna@example.com', '2026-12'));
+  assert.strictEqual(
+    generator.recipientKey(SECRET, 'ij@ivorjuechtern.de').toString('hex'),
+    'e20a36156ae99adb782aecbecfd9d96c9dd75c7d68a28e7c406331e1d099ba2f'
+  );
+}
+test('monthlyRecipientKey is an HMAC of the month and the mail address; the fixed key stays', monthlyKeys);
+
+/**
+ * The month of the build is the month in Berlin, also at the turn of a month and of a year.
+ *
+ * @returns {void}
+ */
+function monthsInBerlin() {
+  /** @type {Array<[string, string]>} */
+  const moments = [
+    ['2026-12-10T12:00:00Z', '2026-12'],
+    ['2026-11-30T22:59:59Z', '2026-11'],
+    ['2026-11-30T23:30:00Z', '2026-12'],
+    ['2026-12-31T22:59:59Z', '2026-12'],
+    ['2026-12-31T23:30:00Z', '2027-01'],
+    ['2026-07-31T21:59:59Z', '2026-07'],
+    ['2026-07-31T22:00:00Z', '2026-08'],
+  ];
+  const localZone = process.env.TZ;
+  try {
+    for (const zone of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+      process.env.TZ = zone;
+      for (const entry of moments) {
+        assert.strictEqual(generator.buildMonth(new Date(entry[0])), entry[1], zone + ' ' + entry[0]);
+      }
+    }
+  } finally {
+    if (localZone === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = localZone;
+    }
+  }
+  const lastDay = new Date('2026-11-30T23:30:00Z');
+  assert.strictEqual(generator.keyMonth({}, lastDay), '2026-12');
+  assert.strictEqual(generator.keyMonth({ GENERATOR_MONTH: '' }, lastDay), '2026-12');
+  assert.strictEqual(generator.keyMonth({ GENERATOR_MONTH: '2025-01' }, lastDay), '2025-01');
+  assert.strictEqual(generator.keyMonth({ GENERATOR_MONTH: '2025-10' }, lastDay), '2025-10');
+  for (const named of ['2026-13', '2026-00', '2026-1', ' 2026-12', '2026-12 ', '26-12', '2026/12', 'x2026-12']) {
+    assert.throws(
+      /**
+       * Read a month that is no month.
+       *
+       * @returns {void}
+       */
+      function read() {
+        generator.keyMonth({ GENERATOR_MONTH: named }, lastDay);
+      },
+      { message: 'GENERATOR_MONTH must name a month as YYYY-MM, such as 2026-12.' },
+      named
+    );
+  }
+}
+test('buildMonth is the month in Berlin; keyMonth takes GENERATOR_MONTH first', monthsInBerlin);
+
+/**
+ * keys: monthly in generator.yaml: the keys of the month, in the build, in the links and in the log; an unknown value stops.
+ *
+ * @returns {void}
+ */
+function monthlySites() {
+  const root = fixtures.makeTechnologySite();
+  const monthly = TECHNOLOGY_SETTINGS.replace('encrypted: true', 'encrypted: true\nkeys: monthly');
+  assert.strictEqual(generator.parseSiteSettings(monthly).keys, 'monthly');
+  assert.strictEqual(generator.parseSiteSettings('keys: fixed\n').keys, 'fixed');
+  for (const entry of [['keys: weekly\n', 1], ['encrypted: true\nkeys:\n', 2], ['keys: fixed\nkeys: monthly\n', 2]]) {
+    assert.throws(
+      /**
+       * Read a value of keys that is not known.
+       *
+       * @returns {void}
+       */
+      function read() {
+        generator.parseSiteSettings(String(entry[0]));
+      },
+      { message: new RegExp('^generator\\.yaml, line ' + String(entry[1]) + ': keys ') }
+    );
+  }
+  fs.writeFileSync(path.join(root, 'generator.yaml'), monthly);
+  const environment = { GENERATOR_SECRET: SECRET, GENERATOR_MONTH: '2026-12' };
+  const settings = settingsFor(root, environment);
+  assert.strictEqual(generator.readEncryption(settings).month, '2026-12');
+  const thisMonth = generator.buildMonth(new Date());
+  assert.strictEqual(generator.readEncryption(settingsFor(root, { GENERATOR_SECRET: SECRET })).month, thisMonth);
+
+  const logger = fixtures.recordingLogger();
+  const links = generator.recipientLinks({ rootDir: root, siteUrl: 'https://tech.example', environment: environment, logger: logger });
+  const key = generator.monthlyRecipientKey(SECRET, 'ij@ivorjuechtern.de', '2026-12');
+  assert.strictEqual(links[0].link, 'https://tech.example/#' + key.toString('base64url'));
+  assert.deepStrictEqual(logger.logs, ['Monthly keys of 2026-12.']);
+
+  const buildLogger = fixtures.recordingLogger();
+  generator.generateSite({ rootDir: root, siteUrl: 'https://tech.example', logger: buildLogger, environment: environment });
+  assert.strictEqual(buildLogger.logs[buildLogger.logs.length - 1], 'Monthly keys of 2026-12.');
+  for (const line of buildLogger.logs) {
+    assert.ok(!line.includes(key.toString('base64url')), line);
+  }
+  const index = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+  assert.ok(index.includes(generator.envelopeId(key)));
+  assert.ok(!index.includes(generator.envelopeId(generator.recipientKey(SECRET, 'ij@ivorjuechtern.de'))));
+  assert.ok(!index.includes(generator.envelopeId(generator.monthlyRecipientKey(SECRET, 'ij@ivorjuechtern.de', '2027-01'))));
+
+  const fixedLogger = fixtures.recordingLogger();
+  fs.writeFileSync(path.join(root, 'generator.yaml'), TECHNOLOGY_SETTINGS);
+  generator.recipientLinks({ rootDir: root, siteUrl: 'https://tech.example', environment: environment, logger: fixedLogger });
+  assert.deepStrictEqual(fixedLogger.logs, []);
+}
+test('keys: monthly gives the keys of the month to the build and the links, and names the month in the log', monthlySites);
+
+/**
+ * The README documents the monthly keys.
+ *
+ * @returns {void}
+ */
+function readmeOfMonthlyKeys() {
+  const readme = fs.readFileSync(path.join(__dirname, '..', '..', 'README.md'), 'utf8');
+  for (const text of ['keys: monthly', 'GENERATOR_MONTH', 'Europe/Berlin', 'generator.js recipient key <YYYY-MM> <mail>']) {
+    assert.ok(readme.includes(text), text);
+  }
+}
+test('the README documents keys: monthly', readmeOfMonthlyKeys);
