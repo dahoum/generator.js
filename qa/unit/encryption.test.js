@@ -1031,14 +1031,14 @@ function linksOfRecipients() {
   const ivorKey = Buffer.from('e20a36156ae99adb782aecbecfd9d96c9dd75c7d68a28e7c406331e1d099ba2f', 'hex').toString('base64url');
   const annaKey = generator.recipientKey(SECRET, 'anna@example.com').toString('base64url');
   assert.deepStrictEqual(generator.recipientLinks({ rootDir: root, siteUrl: 'https://tech.example/', environment: environment }), [
-    { name: 'Ivor', family: 'Jüchtern', mail: 'ij@ivorjuechtern.de', link: 'https://tech.example/#key=' + ivorKey },
-    { name: 'Anna', family: 'Example', mail: 'Anna@Example.com', link: 'https://tech.example/#key=' + annaKey },
+    { name: 'Ivor', family: 'Jüchtern', mail: 'ij@ivorjuechtern.de', link: 'https://tech.example/#' + ivorKey },
+    { name: 'Anna', family: 'Example', mail: 'Anna@Example.com', link: 'https://tech.example/#' + annaKey },
   ]);
   const pages = [
-    ['home.html', 'https://tech.example/home.html#key='],
-    ['/home.html', 'https://tech.example/home.html#key='],
-    ['cat/über uns.html', 'https://tech.example/cat/%C3%BCber%20uns.html#key='],
-    ['', 'https://tech.example/#key='],
+    ['home.html', 'https://tech.example/home.html#'],
+    ['/home.html', 'https://tech.example/home.html#'],
+    ['cat/über uns.html', 'https://tech.example/cat/%C3%BCber%20uns.html#'],
+    ['', 'https://tech.example/#'],
   ];
   for (const entry of pages) {
     const links = generator.recipientLinks({ rootDir: root, siteUrl: 'https://tech.example', environment: environment }, entry[0]);
@@ -1092,8 +1092,8 @@ function commandLineLinks() {
   const environment = { SITE_URL: 'https://tech.example', GENERATOR_SECRET: SECRET };
   const key = generator.recipientKey(SECRET, 'ij@ivorjuechtern.de').toString('base64url');
   const cases = [
-    [['--links'], 'Ivor Jüchtern <ij@ivorjuechtern.de>: https://tech.example/#key=' + key],
-    [['--links', 'home.html'], 'Ivor Jüchtern <ij@ivorjuechtern.de>: https://tech.example/home.html#key=' + key],
+    [['--links'], 'Ivor Jüchtern <ij@ivorjuechtern.de>: https://tech.example/#' + key],
+    [['--links', 'home.html'], 'Ivor Jüchtern <ij@ivorjuechtern.de>: https://tech.example/home.html#' + key],
   ];
   for (const entry of cases) {
     const logger = fixtures.recordingLogger();
@@ -1148,6 +1148,22 @@ function commandLineLinks() {
 test('runCli --links prints the links of the recipients; the build prints none', commandLineLinks);
 
 /**
+ * The README gives the personal links without `key=`, and keeps the old form only as the form that still opens the site.
+ *
+ * @returns {void}
+ */
+function readmeLinks() {
+  const readme = fs.readFileSync(path.join(__dirname, '..', '..', 'README.md'), 'utf8');
+  assert.ok(readme.includes('The invitation, `<siteUrl>/#<key>`, opens'));
+  assert.ok(readme.includes('such as `<siteUrl>/home.html#<key>` in a newsletter'));
+  assert.ok(readme.includes('a key is exactly 43 characters of base64url'));
+  assert.ok(readme.includes('https://example.com/#…`'));
+  assert.strictEqual(readme.split('#key=').length, 2);
+  assert.ok(readme.includes('links before 1.12.0, `#key=<key>`, still opens the site'));
+}
+test('the README gives the personal links without key=', readmeLinks);
+
+/**
  * `node generator.js --links` prints the links; `node generator.js` builds the encrypted site.
  *
  * @returns {void}
@@ -1158,7 +1174,7 @@ function commandLineProcess() {
   const key = generator.recipientKey(SECRET, 'ij@ivorjuechtern.de').toString('base64url');
   const links = childProcess.spawnSync(process.execPath, [subject.subjectPath(), '--links', 'home.html'], { cwd: root, env: environment, encoding: 'utf8' });
   assert.strictEqual(links.status, 0);
-  assert.strictEqual(links.stdout, 'Ivor Jüchtern <ij@ivorjuechtern.de>: https://tech.example/home.html#key=' + key + '\n');
+  assert.strictEqual(links.stdout, 'Ivor Jüchtern <ij@ivorjuechtern.de>: https://tech.example/home.html#' + key + '\n');
   assert.strictEqual(fs.existsSync(path.join(root, 'public')), false);
 
   const build = childProcess.spawnSync(process.execPath, [subject.subjectPath()], { cwd: root, env: environment, encoding: 'utf8' });

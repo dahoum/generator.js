@@ -500,11 +500,16 @@ The links:
   address in lower case, so a link keeps working from build to build while
   the secret stays. Removing a recipient from `generator.yaml` closes their
   links with the next build; changing the secret closes every link.
-- The invitation, `<siteUrl>/#key=<key>`, opens the public page at the address
+- The invitation, `<siteUrl>/#<key>`, opens the public page at the address
   of the site, which shows the welcome page of the recipient; its button leads
   on, for example to `home.html`.
-- A link to a page, such as `<siteUrl>/home.html#key=<key>` in a newsletter,
+- A link to a page, such as `<siteUrl>/home.html#<key>` in a newsletter,
   opens that page directly, without the welcome page.
+- The loader tells a key from an anchor such as `capabilities.html#portal` by
+  its form: a key is exactly 43 characters of base64url (`[A-Za-z0-9_-]`, 32
+  bytes); any other fragment is an anchor and is left alone. The form of the
+  links before 1.12.0, `#key=<key>`, still opens the site. The loader takes the
+  key out of the address bar at once.
 - The links never appear in a build, because the build logs of a host may be
   visible. Print them on your own computer, with the secret in the environment:
 
@@ -513,7 +518,7 @@ The links:
   SITE_URL=https://example.com GENERATOR_SECRET=… node node_modules/generator.js/generator.js --links home.html
   ```
 
-  This prints one line per recipient, `Ivor Jüchtern <ij@ivorjuechtern.de>: https://example.com/#key=…`.
+  This prints one line per recipient, `Ivor Jüchtern <ij@ivorjuechtern.de>: https://example.com/#…`.
   From a script, `require('generator.js').recipientLinks({ rootDir: __dirname, siteUrl: 'https://example.com' }, 'home.html')`
   returns `[{ name, family, mail, link }]`; without a page, the invitations.
 

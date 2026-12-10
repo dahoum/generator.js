@@ -497,7 +497,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @property {string} name - First name of the recipient.
  * @property {string} family - Family name of the recipient.
  * @property {string} mail - Mail address of the recipient.
- * @property {string} link - The personal link: the address of the page, `#key=` and the key in base64url.
+ * @property {string} link - The personal link: the address of the page, `#` and the key in base64url.
  */
 
 /**
@@ -4399,7 +4399,10 @@ function encodeBase64Url(browser, bytes) {
 }
 
 /**
- * The key in the link of the page (`#key=…`). The key leaves the address bar
+ * The key in the link of the page: the fragment is the key, exactly 43
+ * characters of base64url (32 bytes), or, in the links sent before 1.12.0,
+ * `key=` and the key. Any other fragment, such as `#portal`, is an anchor and
+ * is left alone. The key leaves the address bar
  * at once, so that copying the address does not share it, and is kept in the
  * browser (`localStorage`) with the moment the link was opened, so that the
  * links between the pages work, also in a new tab and on a later visit, for
@@ -4409,17 +4412,21 @@ function encodeBase64Url(browser, bytes) {
  * @returns {string} The key in base64url, or an empty string when the link holds none.
  */
 function keyFromLink(browser) {
-  const link = /^#key=([\w-]+)$/.exec(browser.location.hash);
+  const link = /^#(?:key=([\w-]+)|([\w-]{43}))$/.exec(browser.location.hash);
   if (link === null) {
     return '';
   }
+  let key = link[2];
+  if (key === undefined) {
+    key = link[1];
+  }
   browser.history.replaceState(null, '', browser.location.pathname + browser.location.search);
   try {
-    browser.localStorage.setItem('generator.js key', String(browser.Date.now()) + ' ' + link[1]);
+    browser.localStorage.setItem('generator.js key', String(browser.Date.now()) + ' ' + key);
   } catch (error) {
     // Storage is switched off: the key opens this page only.
   }
-  return link[1];
+  return key;
 }
 
 /**
@@ -4879,7 +4886,7 @@ function recipientLinks(options, page) {
       name: recipient.name,
       family: recipient.family,
       mail: recipient.mail,
-      link: address + '#key=' + recipientKey(encryption.secret, recipient.mail).toString('base64url'),
+      link: address + '#' + recipientKey(encryption.secret, recipient.mail).toString('base64url'),
     });
   }
   return links;
