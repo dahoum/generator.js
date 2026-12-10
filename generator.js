@@ -4677,7 +4677,7 @@ function styleSheetLoaded(link) {
   /**
    * Resolve the promise at the first of the two events.
    *
-   * @param {(value: void) => void} resolve - Resolves the promise.
+   * @param {() => void} resolve - Resolves the promise.
    * @returns {void}
    */
   function listen(resolve) {
@@ -4699,7 +4699,9 @@ function styleSheetLoaded(link) {
  */
 async function styleSheetsLoaded(browser, timeLimit) {
   const waits = [];
-  for (const link of browser.document.querySelectorAll('link[rel~="stylesheet"]')) {
+  /** @type {NodeListOf<HTMLLinkElement>} */
+  const links = browser.document.querySelectorAll('link[rel~="stylesheet"]');
+  for (const link of links) {
     if (link.sheet === null) {
       waits.push(styleSheetLoaded(link));
     }

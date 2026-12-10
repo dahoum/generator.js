@@ -584,10 +584,9 @@ async function loadWithStyleSheets(links) {
   const browser = browsers.createBrowser({ url: PAGE_URL + '#key=' + key, storage: new Map(), server: browsers.serveAnswers({}), styleSheets: links });
   const done = generator.loadEncryptedPage(browser.window, data.encrypted);
   // Decrypting runs in the thread pool of Node: wait turn by turn until the loader looks for the style sheets.
-  let turns = 0;
-  while (browser.timeline.length < 6 && turns < 1000) {
+  const deadline = Date.now() + 10000;
+  while (browser.timeline.length < 6 && Date.now() < deadline) {
     await settle();
-    turns += 1;
   }
   return { browser: browser, done: done };
 }
