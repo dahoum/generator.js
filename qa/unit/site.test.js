@@ -54,7 +54,7 @@ function articleIn(root, changes) {
       title: 'T',
       authors: '',
       image: '',
-      explanation: '',
+      caption: '',
       lang: '',
       order: null,
       toc: true,
@@ -392,7 +392,7 @@ function fullArticlePage() {
   const settings = settingsFor(root, {});
   const templates = { index: '', article: fixtures.ARTICLE_TEMPLATE, footer: '<footer>{{root}}</footer>' };
   const page = generator.renderArticle(
-    articleIn(root, { title: 'A "q"', authors: 'Ann "B"', image: 'images/h.jpg', explanation: 'E "x"', lang: 'de', body: '# H' }),
+    articleIn(root, { title: 'A "q"', authors: 'Ann "B"', image: 'images/h.jpg', caption: 'E "x"', lang: 'de', body: '# H' }),
     settings,
     templates
   );
@@ -412,7 +412,7 @@ function fullArticlePage() {
       '</head><body><a href="../index.html">Home</a><h1>A &quot;q&quot;</h1>',
       '<p class="article-authors">Ann &quot;B&quot;</p>',
       '<img src="slug/images/h.jpg" alt="A &quot;q&quot;" class="article-hero">',
-      '<p class="article-explanation">E &quot;x&quot;</p>',
+      '<p class="article-caption">E &quot;x&quot;</p>',
       '<h1>H</h1>',
       '<footer>../</footer></body></html>',
     ].join('\n')
@@ -539,7 +539,7 @@ function completeBuild() {
       '</head><body><a href="../index.html">Home</a><h1>First &quot;quoted&quot;</h1>',
       '',
       '<img src="a-first/images/p.jpg" alt="First &quot;quoted&quot;" class="article-hero">',
-      '<p class="article-explanation">Ex &quot;1&quot;</p>',
+      '<p class="article-caption">Ex &quot;1&quot;</p>',
       '<p>Hello</p>',
       '<footer><a href="../legal/impressum.html">Impressum</a></footer></body></html>',
     ].join('\n')

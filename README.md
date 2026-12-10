@@ -45,7 +45,7 @@ category: Renewable Energy   # default: the section folder (see below)
 title: The Grid              # required
 authors: Jane Doe
 image: images/1.jpeg         # hero image and og:image
-explanation: Caption and og:description
+caption: Caption of the image, its alt text and og:description
 lang: de                     # default: defaultLang
 order: 1                     # position in the table of contents (lowest first); otherwise sorted by folder name
 toc: false                   # hide from the table of contents
@@ -53,6 +53,11 @@ draft: true                  # do not publish
 updated: 2026-12-08          # the day the article was last corrected, yyyy-mm-dd (see Dated content)
 ---
 ```
+
+`caption:` is the caption of the image, below it in `<p class="article-caption">`, and also its `alt` text and the
+description of the page for link previews (`og:description`). The field was named `explanation:` before version
+1.14.0: an article that still has `explanation:` stops the build with an error that names the file and says to write
+`caption:` instead.
 
 The category is the heading of the article in the table of contents. An article
 without `category:` takes its section, the first folder below `content/`, as its
@@ -143,7 +148,7 @@ An article with the category `Home`, from `category: Home` or from the folder `h
 
 | Placeholder | |
 |---|---|
-| `{{title}}`, `{{authors}}`, `{{explanation}}`, `{{image}}`, `{{content}}` | article fields (template lines for empty optional fields are removed) |
+| `{{title}}`, `{{authors}}`, `{{caption}}`, `{{image}}`, `{{content}}` | article fields (template lines for empty optional fields are removed: `<p class="article-caption">{{caption}}</p>` and the `og:description` and `twitter:description` lines when there is no `caption:`). An `article.html` that still uses `{{explanation}}`, the name before version 1.14.0, stops the build |
 | `{{date}}`, `{{dateIso}}` | the date of a dated article: as text in the language of the page (`6 December 2026`, German `6. Dezember 2026`, written by `Intl.DateTimeFormat`), and as `2026-12-06` for `<time datetime>` |
 | `{{updated}}`, `{{updatedIso}}` | the same for the `updated:` date |
 | `{{dated:section}}` | the list of the dated articles of a section (see below); in every template that is built with the page: `index.html`, `article.html` and the template pages, not in `footer.html` |
@@ -234,7 +239,7 @@ becomes
   without a leading zero, and September with three letters. The title is written as in the list.
 - The newest article is the first of the list: the newest date, and on the same day the first file name.
 - The image is the `image:` of the article, with the path as the article publishes it, relative to the page.
-  The `alt` text is the `explanation:` of the article, or its title when it has none. An article without `image:`
+  The `alt` text is the `caption:` of the article, or its title when it has none. An article without `image:`
   has no `<img>` line.
 - The intro is the first paragraph of the article as plain text, written HTML-safe: a line of text, as the page
   shows it (so not a heading, a list item, a line with only an image, or a footnote definition). Emphasis,
@@ -247,7 +252,7 @@ becomes
   with `{{latest:section}}`: the newest on top, the older ones below, none twice.
 - A section without dated articles gives an empty string, and an empty list for `:older`.
 - In a multilingual site the preview is the newest article that exists in the language of the page, with its
-  own title, image, `explanation:`, intro and month names, and a link to the page of that language. An article that
+  own title, image, `caption:`, intro and month names, and a link to the page of that language. An article that
   exists in one language only is never shown on the page of another language. A language without dated articles
   in the section gets an empty string. `{{dated:section:older}}` leaves out the same article.
 - It is filled in the same templates as `{{dated:section}}`: `index.html`, `article.html` and the template pages, not in
@@ -349,8 +354,8 @@ unless `generator.yaml` names one as an exception. The log of the build counts t
 
 Supported: `#`–`######` headings, `-`/`*` and `1.` lists, `_em_`/`*em*`,
 `__strong__`/`**strong**`, `` `code` ``, `[links](url)` (`pdfs/…` links are
-resolved), bare `https://` URLs, `![caption](images/…)` on its own line, and
-inline HTML. Every non-empty line is its own paragraph.
+resolved), bare `https://` URLs, `![caption](images/…)` on its own line (the caption is shown below the image in
+`<p class="article-caption">`), and inline HTML. Every non-empty line is its own paragraph.
 
 ### Footnotes
 
@@ -412,7 +417,7 @@ content/
     de-start.md  en-start.md      home: true → fills the home page of that language
 ```
 
-- Article frontmatter: `title` (required), `authors`, `image`, `explanation`,
+- Article frontmatter: `title` (required), `authors`, `image`, `caption`,
   `order`, `toc`, `draft`, and `home: true` for the home page article. No `category`
   (the sections give the headings).
 - Section files: `title` (required) and `order`. Text below the frontmatter is
