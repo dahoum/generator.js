@@ -289,7 +289,7 @@ function publicPageOf(relative, publicPages) {
  */
 async function assertShowsPlainPage(browser, plainDir, relative) {
   assert.deepStrictEqual(browser.documentCalls, ['open', 'write', 'close'], relative);
-  assert.deepStrictEqual(browser.hiddenChanges, [true], relative);
+  assert.deepStrictEqual(browser.hiddenChanges, [true, true, false], relative);
   const plain = fs.readFileSync(path.join(plainDir, relative), 'utf8');
   const written = browser.written[0];
   const originals = referencesOf(plain);
