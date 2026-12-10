@@ -142,6 +142,33 @@ function keyFromTheLink() {
 test('keyFromLink takes the key of the link out of the address bar and keeps it in the browser', keyFromTheLink);
 
 /**
+ * The fragment of a link is a key when it is exactly 43 characters of base64url; the old `#key=` form still counts,
+ * and every other fragment is an anchor, left alone.
+ *
+ * @returns {void}
+ */
+function keyOrAnchor() {
+  const key = 'Az09_-' + 'b'.repeat(37);
+  assert.strictEqual(key.length, 43);
+  for (const hash of ['#' + key, '#key=' + key]) {
+    const storage = new Map();
+    const browser = browserWith(hash, storage);
+    assert.strictEqual(generator.keyFromLink(browser.window), key, hash);
+    assert.deepStrictEqual(Array.from(storage), [['generator.js key', keptValue(browsers.NOW, key)]], hash);
+    assert.deepStrictEqual(browser.replacedStates, [[null, '', '/dir/page.html?x=1']], hash);
+  }
+  const anchors = ['#portal', '#' + key.slice(1), '#' + key + 'c', '#' + key.slice(1) + '+', '#' + key.slice(1) + '=', '#' + key.slice(1) + '.', '#' + key.slice(1) + ' ', '#x' + key];
+  for (const hash of anchors) {
+    const kept = new Map([['generator.js key', 'kept']]);
+    const other = browserWith(hash, kept);
+    assert.strictEqual(generator.keyFromLink(other.window), '', hash);
+    assert.deepStrictEqual(Array.from(kept), [['generator.js key', 'kept']], hash);
+    assert.deepStrictEqual(other.replacedStates, [], hash);
+  }
+}
+test('keyFromLink tells a key of 43 base64url characters from an anchor, and still reads #key=', keyOrAnchor);
+
+/**
  * The key kept in the browser for 30 days, if any; the sessionStorage of the tab does not count.
  *
  * @returns {void}

@@ -63,10 +63,10 @@ const REFERENCE = /(\s(?:src|href)\s*=\s*)("[^"]*"|'[^']*')/gi;
  *
  * @param {string} secret - The master secret.
  * @param {Object} recipient - The recipient.
- * @returns {string} The fragment of the link, `#key=` and the key in base64url.
+ * @returns {string} The fragment of the link, `#` and the key in base64url.
  */
 function keyHash(secret, recipient) {
-  return '#key=' + generator.recipientKey(secret, recipient.mail).toString('base64url');
+  return '#' + generator.recipientKey(secret, recipient.mail).toString('base64url');
 }
 
 /**
