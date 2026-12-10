@@ -577,7 +577,10 @@ What the loader does in the browser, with the Web Crypto API:
   the page, it fetches and decrypts the files of the site that the page refers
   to with `src` or `href`, and points the page at the decrypted copies (blob
   URLs). It never fetches anything from another site. The visible page is
-  hidden meanwhile, so that a recipient does not see it flash.
+  hidden meanwhile, so that a recipient does not see it flash. The decrypted
+  page stays hidden until its style sheets have loaded or failed, for at most
+  3 seconds, so that the browser never paints it without its style, also
+  after the Back button.
 - Without a key, or with a key that opens no envelope, the visible page stays.
 
 Limits:

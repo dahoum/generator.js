@@ -2,7 +2,8 @@
 
 /**
  * @file A simulated browser for the loader of encrypted pages. The window has a
- * location, a history, a localStorage, a clock, a document, fetch and URL, all of
+ * location, a history, a localStorage, a clock, timers, a document with its
+ * style sheet links, fetch and URL, all of
  * them spies that record what the loader does, and Node's Web Crypto API, atob,
  * btoa, Blob and TextDecoder, which are the same as the browser's. A small web
  * server answers fetch from a folder (a built site) or from a list of answers.
@@ -47,6 +48,21 @@ const CONTENT_TYPES = {
  * @property {(Map<string, string>|null)} storage - The localStorage of the browser, shared by every page and tab of the site; null when storage is switched off.
  * @property {(url: string) => (Answer|null)} server - Answers a request for an address; null fails the request like a network error.
  * @property {number} [now] - The moment of the clock, in milliseconds since 1970; NOW when not given.
+ * @property {Array<StyleSheetLink>} [styleSheets] - The style sheet links of the document after document.close; none when not given.
+ */
+
+/**
+ * @typedef {Object} StyleSheetLink
+ * @property {(Object|null)} sheet - The style sheet once loaded, null before.
+ * @property {(type: string, listener: () => void) => void} addEventListener - Records a listener.
+ * @property {Array<string>} listened - The types of the events listened to, in order.
+ * @property {(type: string) => void} fire - Fire an event: call the listeners of that type.
+ */
+
+/**
+ * @typedef {Object} Timer
+ * @property {() => void} callback - The function to call when the timer runs out.
+ * @property {number} delay - The delay, in milliseconds.
  */
 
 /**
@@ -55,6 +71,8 @@ const CONTENT_TYPES = {
  * @property {Array<string>} documentCalls - `open`, `write` and `close`, in the order of the calls.
  * @property {Array<string>} written - The strings passed to document.write.
  * @property {Array<boolean>} hiddenChanges - The values given to document.documentElement.hidden, in order.
+ * @property {Array<string>} timeline - `open`, `write`, `close`, `hidden true`, `hidden false` and `query <selector>`, in order.
+ * @property {Array<Timer>} timers - The timers set with setTimeout, in order; the test runs them.
  * @property {Array<Array<*>>} replacedStates - The arguments of every call of history.replaceState.
  * @property {Array<string>} fetched - The addresses passed to fetch, in order.
  * @property {Array<{method: string, args: Array<*>}>} cryptoCalls - The calls of crypto.subtle, in order.
@@ -94,6 +112,49 @@ function response(answer) {
   }
 
   return { ok: answer.status === 200, status: answer.status, headers: { get: get }, arrayBuffer: arrayBuffer };
+}
+
+/**
+ * A simulated `<link rel="stylesheet">` element.
+ *
+ * @param {boolean} loaded - Whether its style sheet has loaded already.
+ * @returns {StyleSheetLink} The link.
+ */
+function styleSheetLink(loaded) {
+  /** @type {Array<{type: string, listener: () => void}>} */
+  const listeners = [];
+  const link = { sheet: null, addEventListener: addEventListener, listened: [], fire: fire };
+  if (loaded) {
+    link.sheet = {};
+  }
+
+  /**
+   * Record a listener of an event.
+   *
+   * @param {string} type - `load` or `error`.
+   * @param {() => void} listener - The listener.
+   * @returns {void}
+   */
+  function addEventListener(type, listener) {
+    link.listened.push(type);
+    listeners.push({ type: type, listener: listener });
+  }
+
+  /**
+   * Fire an event: call every listener of its type.
+   *
+   * @param {string} type - `load` or `error`.
+   * @returns {void}
+   */
+  function fire(type) {
+    for (const entry of listeners) {
+      if (entry.type === type) {
+        entry.listener();
+      }
+    }
+  }
+
+  return link;
 }
 
 /**
@@ -170,6 +231,8 @@ function createBrowser(options) {
     documentCalls: [],
     written: [],
     hiddenChanges: [],
+    timeline: [],
+    timers: [],
     replacedStates: [],
     fetched: [],
     cryptoCalls: [],
@@ -205,6 +268,7 @@ function createBrowser(options) {
    */
   function open() {
     records.documentCalls.push('open');
+    records.timeline.push('open');
   }
 
   /**
@@ -215,6 +279,7 @@ function createBrowser(options) {
    */
   function write(html) {
     records.documentCalls.push('write');
+    records.timeline.push('write');
     records.written.push(html);
   }
 
@@ -225,6 +290,33 @@ function createBrowser(options) {
    */
   function close() {
     records.documentCalls.push('close');
+    records.timeline.push('close');
+  }
+
+  /**
+   * document.querySelectorAll: the style sheet links of the document, whatever the selector.
+   *
+   * @param {string} selector - The selector, recorded in the timeline.
+   * @returns {Array<StyleSheetLink>} The links.
+   */
+  function querySelectorAll(selector) {
+    records.timeline.push('query ' + selector);
+    if (options.styleSheets === undefined) {
+      return [];
+    }
+    return options.styleSheets;
+  }
+
+  /**
+   * setTimeout: record the timer; the test runs it.
+   *
+   * @param {() => void} callback - The function to call.
+   * @param {number} delay - The delay, in milliseconds.
+   * @returns {number} The number of the timer.
+   */
+  function setTimeout(callback, delay) {
+    records.timers.push({ callback: callback, delay: delay });
+    return records.timers.length;
   }
 
   /**
@@ -248,6 +340,7 @@ function createBrowser(options) {
    */
   function setHidden(value) {
     records.hiddenChanges.push(value);
+    records.timeline.push('hidden ' + String(value));
   }
 
   /**
@@ -387,7 +480,8 @@ function createBrowser(options) {
       hash: address.hash,
     },
     history: { replaceState: replaceState },
-    document: { open: open, write: write, close: close, documentElement: {} },
+    document: { open: open, write: write, close: close, querySelectorAll: querySelectorAll, documentElement: {} },
+    setTimeout: setTimeout,
     fetch: fetch,
     crypto: {
       subtle: { digest: recordedCrypto('digest'), importKey: recordedCrypto('importKey'), decrypt: recordedCrypto('decrypt') },
@@ -440,4 +534,5 @@ module.exports = {
   scriptOf: scriptOf,
   serveAnswers: serveAnswers,
   serveDirectory: serveDirectory,
+  styleSheetLink: styleSheetLink,
 };

@@ -575,7 +575,8 @@ function loaderScriptText() {
   }
   assert.deepStrictEqual(names, [
     'characterCode', 'decodeBase64Url', 'encodeBase64Url', 'keyFromLink', 'keptKey', 'decryptData',
-    'openEnvelope', 'decryptReference', 'replaceReference', 'decryptReferences', 'loadEncryptedPage',
+    'openEnvelope', 'decryptReference', 'replaceReference', 'decryptReferences', 'styleSheetLoaded', 'styleSheetsLoaded',
+    'loadEncryptedPage',
   ]);
   const body = script.slice('<script>\n'.length, script.length - '\n</script>'.length);
   assert.strictEqual(/<\/?script|<!--|-->/i.test(body), false);

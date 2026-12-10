@@ -459,7 +459,9 @@ async function loadingPages() {
   await generator.loadEncryptedPage(first.window, data.encrypted);
   assert.deepStrictEqual(first.documentCalls, ['open', 'write', 'close']);
   assert.deepStrictEqual(first.written, ['<!DOCTYPE html>\n<html><title>Über uns</title><img src="blob:https://example.com/1"><a href="other.html">x</a></html>']);
-  assert.deepStrictEqual(first.hiddenChanges, [true]);
+  assert.deepStrictEqual(first.hiddenChanges, [true, true, false]);
+  assert.deepStrictEqual(first.timeline, ['hidden true', 'open', 'write', 'close', 'hidden true', 'query link[rel~="stylesheet"]', 'hidden false']);
+  assert.deepStrictEqual(first.timers, []);
   assert.deepStrictEqual(first.replacedStates, [[null, '', '/dir/page.html?x=1']]);
   assert.deepStrictEqual(Array.from(storage), [['generator.js key', keptValue(browsers.NOW, key)]]);
 
@@ -497,7 +499,7 @@ async function loadingWelcomePages() {
     const browser = browsers.createBrowser({ url: url, storage: storage, server: browsers.serveAnswers({}) });
     await generator.loadEncryptedPage(browser.window, data.public);
     assert.deepStrictEqual(browser.documentCalls, ['open', 'write', 'close'], url);
-    assert.deepStrictEqual(browser.hiddenChanges, [true], url);
+    assert.deepStrictEqual(browser.hiddenChanges, [true, true, false], url);
     assert.deepStrictEqual(browser.written, [generator.recipientPage(WELCOME, entry[0], 'en')], url);
   }
   assert.strictEqual(
@@ -550,3 +552,121 @@ async function visiblePageStays() {
   assert.deepStrictEqual(browser.hiddenChanges, [true, false]);
 }
 test('loadEncryptedPage leaves the visible page without a fitting key', visiblePageStays);
+
+/**
+ * Let every pending promise job run, so that the loader goes as far as it can.
+ *
+ * @returns {Promise<void>} Resolves after the pending jobs.
+ */
+function settle() {
+  /**
+   * Resolve on the next turn of the event loop.
+   *
+   * @param {(value: void) => void} resolve - Resolves the promise.
+   * @returns {void}
+   */
+  function nextTurn(resolve) {
+    setImmediate(resolve);
+  }
+  return new Promise(nextTurn);
+}
+
+/**
+ * Start the loader on an encrypted page in a browser with these style sheet links, and wait until it waits.
+ *
+ * @param {Array<Object>} links - The style sheet links of the new document.
+ * @returns {Promise<{browser: Object, done: Promise<void>}>} The browser, and the promise of the loader.
+ */
+async function loadWithStyleSheets(links) {
+  const content = await contentKey();
+  const data = pageData(content.bytes, '<!DOCTYPE html>\n<html><link rel="stylesheet" href="style.css"><p>Weekly update</p></html>');
+  const key = generator.recipientKey(SECRET, 'ij@ivorjuechtern.de').toString('base64url');
+  const browser = browsers.createBrowser({ url: PAGE_URL + '#key=' + key, storage: new Map(), server: browsers.serveAnswers({}), styleSheets: links });
+  const done = generator.loadEncryptedPage(browser.window, data.encrypted);
+  // Decrypting runs in the thread pool of Node: wait turn by turn until the loader looks for the style sheets.
+  let turns = 0;
+  while (browser.timeline.length < 6 && turns < 1000) {
+    await settle();
+    turns += 1;
+  }
+  return { browser: browser, done: done };
+}
+
+/**
+ * The new document stays hidden from document.close until its style sheets have loaded or failed, or for 3 seconds.
+ *
+ * @returns {Promise<void>} Resolves when the checks are done.
+ */
+async function waitingForStyleSheets() {
+  const shown = ['hidden true', 'open', 'write', 'close', 'hidden true', 'query link[rel~="stylesheet"]', 'hidden false'];
+  const waiting = ['hidden true', 'open', 'write', 'close', 'hidden true', 'query link[rel~="stylesheet"]'];
+
+  // No style sheet, and a style sheet loaded already: no wait, and no timer.
+  for (const links of [[], [browsers.styleSheetLink(true)]]) {
+    const loaded = await loadWithStyleSheets(links);
+    await loaded.done;
+    assert.deepStrictEqual(loaded.browser.timeline, shown);
+    assert.deepStrictEqual(loaded.browser.timers, []);
+  }
+  assert.deepStrictEqual(browsers.styleSheetLink(true).listened, []);
+
+  // A style sheet that loads later, or fails: the page shows at the event, not before.
+  for (const type of ['load', 'error']) {
+    const earlier = browsers.styleSheetLink(true);
+    const later = browsers.styleSheetLink(false);
+    const loading = await loadWithStyleSheets([earlier, later]);
+    assert.deepStrictEqual(loading.browser.timeline, waiting, type);
+    assert.deepStrictEqual(earlier.listened, [], type);
+    assert.deepStrictEqual(later.listened, ['load', 'error'], type);
+    assert.strictEqual(loading.browser.timers.length, 1, type);
+    assert.strictEqual(loading.browser.timers[0].delay, 3000, type);
+    later.fire(type);
+    await loading.done;
+    assert.deepStrictEqual(loading.browser.timeline, shown, type);
+  }
+
+  // Two style sheets: the page shows when the last one is done.
+  const first = browsers.styleSheetLink(false);
+  const second = browsers.styleSheetLink(false);
+  const both = await loadWithStyleSheets([first, second]);
+  first.fire('load');
+  await settle();
+  assert.deepStrictEqual(both.browser.timeline, waiting);
+  second.fire('error');
+  await both.done;
+  assert.deepStrictEqual(both.browser.timeline, shown);
+
+  // A style sheet that never answers: the page shows at the time limit.
+  const silent = browsers.styleSheetLink(false);
+  const timedOut = await loadWithStyleSheets([silent]);
+  assert.deepStrictEqual(timedOut.browser.timeline, waiting);
+  timedOut.browser.timers[0].callback();
+  await timedOut.done;
+  assert.deepStrictEqual(timedOut.browser.timeline, shown);
+}
+test('loadEncryptedPage hides the new document until its style sheets have loaded or failed, for at most 3 seconds', waitingForStyleSheets);
+
+/**
+ * When looking for the style sheets fails, the page is shown anyway.
+ *
+ * @returns {Promise<void>} Resolves when the checks are done.
+ */
+async function styleSheetsFail() {
+  const content = await contentKey();
+  const data = pageData(content.bytes, '<p>Weekly update</p>');
+  const key = generator.recipientKey(SECRET, 'ij@ivorjuechtern.de').toString('base64url');
+  const browser = browsers.createBrowser({ url: PAGE_URL + '#key=' + key, storage: new Map(), server: browsers.serveAnswers({}) });
+  /**
+   * A document.querySelectorAll that throws.
+   *
+   * @returns {void}
+   * @throws {Error} Always.
+   */
+  function broken() {
+    throw new Error('broken');
+  }
+  browser.window.document.querySelectorAll = broken;
+  await generator.loadEncryptedPage(browser.window, data.encrypted);
+  assert.deepStrictEqual(browser.timeline, ['hidden true', 'open', 'write', 'close', 'hidden true', 'hidden false']);
+}
+test('loadEncryptedPage shows the page when the style sheets cannot be found', styleSheetsFail);

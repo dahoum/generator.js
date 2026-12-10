@@ -4668,13 +4668,71 @@ async function decryptReferences(browser, contentKey, html) {
 }
 
 /**
+ * Wait until one style sheet link has loaded or failed. Runs in the browser.
+ *
+ * @param {HTMLLinkElement} link - A `<link rel="stylesheet">` element whose style sheet has not loaded yet.
+ * @returns {Promise<void>} Resolves at the `load` or the `error` event of the link.
+ */
+function styleSheetLoaded(link) {
+  /**
+   * Resolve the promise at the first of the two events.
+   *
+   * @param {(value: void) => void} resolve - Resolves the promise.
+   * @returns {void}
+   */
+  function listen(resolve) {
+    link.addEventListener('load', resolve);
+    link.addEventListener('error', resolve);
+  }
+  return new Promise(listen);
+}
+
+/**
+ * Wait until every style sheet of the document has loaded or failed, or until
+ * the time limit has passed, so that a style sheet that never answers cannot
+ * leave the page blank. A link whose `sheet` is not null has loaded already.
+ * Runs in the browser.
+ *
+ * @param {Browser} browser - The window of the page.
+ * @param {number} timeLimit - The longest wait, in milliseconds.
+ * @returns {Promise<void>} Resolves when the style sheets are done, or at the time limit.
+ */
+async function styleSheetsLoaded(browser, timeLimit) {
+  const waits = [];
+  for (const link of browser.document.querySelectorAll('link[rel~="stylesheet"]')) {
+    if (link.sheet === null) {
+      waits.push(styleSheetLoaded(link));
+    }
+  }
+  if (waits.length === 0) {
+    return;
+  }
+
+  /**
+   * Resolve the promise when the time limit has passed.
+   *
+   * @param {(value: void) => void} resolve - Resolves the promise.
+   * @returns {void}
+   */
+  function wait(resolve) {
+    browser.setTimeout(resolve, timeLimit);
+  }
+  await Promise.race([Promise.all(waits), new Promise(wait)]);
+}
+
+/**
  * Show the page for the visitor's key, in place of the visible page: on an
  * encrypted page, the page itself; on the public page, the recipient page of
  * the visitor. The page and the files it refers to are decrypted, and the
  * document is replaced with the page. While that happens, the visible page is
- * hidden, so that a recipient does not see it flash. Without a key, or with a
- * key that opens no envelope, the visible page stays. Runs in the browser:
- * every encrypted page and the public page call it with their data.
+ * hidden, so that a recipient does not see it flash. The new document is
+ * hidden too, in the same run as `document.close()`, so that no paint comes in
+ * between, until its style sheets have loaded or failed, for at most 3
+ * seconds: the style sheet of a document replaced with `document.open()` does
+ * not block rendering, and without the wait the browser paints the page
+ * without its style, for example after the Back button. Without a key, or
+ * with a key that opens no envelope, the visible page stays. Runs in the
+ * browser: every encrypted page and the public page call it with their data.
  *
  * @param {Browser} browser - The window of the page.
  * @param {LoaderData} data - The envelopes, the recipient pages and the encrypted page.
@@ -4703,6 +4761,9 @@ async function loadEncryptedPage(browser, data) {
     browser.document.open();
     browser.document.write(html);
     browser.document.close();
+    browser.document.documentElement.hidden = true;
+    await styleSheetsLoaded(browser, 3000);
+    browser.document.documentElement.hidden = false;
   } catch (error) {
     browser.document.documentElement.hidden = false;
   }
@@ -4723,6 +4784,8 @@ const LOADER_FUNCTIONS = [
   decryptReference,
   replaceReference,
   decryptReferences,
+  styleSheetLoaded,
+  styleSheetsLoaded,
   loadEncryptedPage,
 ];
 
@@ -5224,6 +5287,8 @@ module.exports = {
   socialImage: socialImage,
   stripJpegMetadata: stripJpegMetadata,
   stripPngMetadata: stripPngMetadata,
+  styleSheetLoaded: styleSheetLoaded,
+  styleSheetsLoaded: styleSheetsLoaded,
   templatePageNames: templatePageNames,
   toPosix: toPosix,
 };
