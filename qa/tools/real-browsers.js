@@ -521,7 +521,7 @@ async function publicPageStays(driver, pathname) {
  */
 async function checkSite(driver, site) {
   // 1. The invitation of Ivor Jüchtern: the welcome page; the key leaves the address bar and is kept with the moment.
-  await visit(driver, site.origin + '/#key=' + site.key);
+  await visit(driver, site.origin + '/#' + site.key);
   const welcome = await waitFor(
     driver,
     /**
@@ -578,6 +578,11 @@ async function checkSite(driver, site) {
   assert.strictEqual((await publicPageStays(driver, '/')).stored, null, 'nothing is kept for a visitor without a key');
   await visit(driver, site.origin + '/cat/a-first.html');
   await publicPageStays(driver, '/cat/a-first.html');
+
+  // 6. A link sent before 1.12.0, with `#key=`, still opens the page, and the key leaves the address bar.
+  await visit(driver, site.origin + '/home.html#key=' + site.key);
+  const old = await waitFor(driver, homeShown, 'home.html with a link of the old form #key=');
+  assert.strictEqual(old.hash, '', 'the key of the old form leaves the address bar');
 }
 
 // ---------------------------------------------------------------------------
