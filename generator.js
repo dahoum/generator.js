@@ -99,6 +99,36 @@ const INLINE_TOKENS =
 const FOOTNOTE_DEFINITION = /^\[\^([\w-]+)\]:\s*(.*)$/;
 
 /**
+ * A pipe that separates two cells of a table row: a `|` not escaped by a backslash.
+ * @type {RegExp}
+ */
+const CELL_SEPARATOR = /(?<!\\)\|/;
+
+/**
+ * A cell of the delimiter row of a table: dashes, with an optional `:` on either side for the alignment.
+ * @type {RegExp}
+ */
+const DELIMITER_CELL = /^:?-+:?$/;
+
+/**
+ * Stars at the start of a cell of a table: one to five asterisks, then a space and the rest of the cell, or nothing.
+ * @type {RegExp}
+ */
+const STARS_CELL = /^(\*{1,5})(?: (.*))?$/;
+
+/**
+ * The most stars a cell of a table can show.
+ * @type {number}
+ */
+const MAXIMUM_STARS = 5;
+
+/**
+ * The paragraph that shows the score of an article: the stars of each column of its star tables, added up.
+ * @type {string}
+ */
+const SCORE_PLACEHOLDER = '{{score}}';
+
+/**
  * The settings file of a site, in its root directory: it says whether the site
  * is encrypted, and for whom.
  * @type {string}
@@ -265,6 +295,11 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @typedef {Object} Footnotes
  * @property {Map<string, string>} definitions - Markdown text of each definition, by name.
  * @property {Map<string, Footnote>} referenced - The footnotes referenced so far, by name, in order of first reference.
+ */
+
+/**
+ * @typedef {Object} Scores
+ * @property {Map<string, number>} byHeader - The stars of each column header (after the first column) of the star tables, in order of first appearance.
  */
 
 /**
@@ -1256,6 +1291,170 @@ function renderImage(alt, source, outputDir, articleImagesDir, linkHref) {
 }
 
 /**
+ * The cells of a row of a table: the text between the pipes, trimmed, with `\|` turned into `|`. A pipe at the
+ * start or at the end of the row is optional.
+ *
+ * @param {string} line - A line of the body, trimmed.
+ * @returns {Array<string>} The cells, in order.
+ */
+function tableCells(line) {
+  let row = line;
+  if (row.startsWith('|')) {
+    row = row.substring(1);
+  }
+  if (row.endsWith('|') && !row.endsWith('\\|')) {
+    row = row.substring(0, row.length - 1);
+  }
+  const cells = [];
+  for (const cell of row.split(CELL_SEPARATOR)) {
+    cells.push(cell.replace(/\\\|/g, '|').trim());
+  }
+  return cells;
+}
+
+/**
+ * Whether a line is a row of a table: it holds a pipe that is not escaped.
+ *
+ * @param {string} line - A line of the body, trimmed.
+ * @returns {boolean} True for a row.
+ */
+function isTableRow(line) {
+  return CELL_SEPARATOR.test(line);
+}
+
+/**
+ * Whether two lines begin a table: a header row, then a delimiter row with as many cells, each made of dashes.
+ *
+ * @param {string} header - A line of the body, trimmed.
+ * @param {(string|undefined)} delimiter - The line after it, trimmed; `undefined` after the last line.
+ * @returns {boolean} True when a table begins.
+ */
+function isTableStart(header, delimiter) {
+  if (delimiter === undefined || !isTableRow(header) || !isTableRow(delimiter)) {
+    return false;
+  }
+  const cells = tableCells(delimiter);
+  if (cells.length !== tableCells(header).length) {
+    return false;
+  }
+  for (const cell of cells) {
+    if (!DELIMITER_CELL.test(cell)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The stars of a cell of a table: the number of asterisks at its start, followed by a space or by nothing.
+ *
+ * @param {string} cell - The text of the cell.
+ * @returns {number} One to five, or 0 when the cell shows no stars.
+ */
+function starsOfCell(cell) {
+  const stars = cell.match(STARS_CELL);
+  if (stars === null) {
+    return 0;
+  }
+  return stars[1].length;
+}
+
+/**
+ * The HTML of a body cell of a table: the stars first, when its text begins with them, then the rest of its text
+ * as inline Markdown.
+ *
+ * @param {string} cell - The text of the cell.
+ * @param {(target: string) => string} linkHref - Resolves the target of a `[text](target)` link.
+ * @param {Footnotes} footnotes - Footnotes of the page; references are recorded here.
+ * @returns {string} The contents of the `<td>`.
+ */
+function tableCellHtml(cell, linkHref, footnotes) {
+  const count = starsOfCell(cell);
+  if (count === 0) {
+    return inline(cell, linkHref, footnotes);
+  }
+  let rest = cell.match(STARS_CELL)[2];
+  if (rest === undefined) {
+    rest = '';
+  }
+  return '<span class="stars" title="' + String(count) + ' of ' + String(MAXIMUM_STARS) + '">' +
+    '<span class="stars-on">' + '★'.repeat(count) + '</span>' +
+    '<span class="stars-off">' + '☆'.repeat(MAXIMUM_STARS - count) + '</span></span>' +
+    inline(rest, linkHref, footnotes);
+}
+
+/**
+ * Render a Markdown table: a header row, a delimiter row, then the rows up to the first line that is no row. A
+ * row with fewer cells than the header gets empty cells; extra cells are dropped. A table with stars ends with the
+ * row Total: the sum of the stars of each column after the first, which also goes into the score of the article.
+ *
+ * @param {Array<string>} rows - The header row, the delimiter row and the rows of the table, trimmed.
+ * @param {(target: string) => string} linkHref - Resolves the target of a `[text](target)` link.
+ * @param {Footnotes} footnotes - Footnotes of the page; references are recorded here.
+ * @param {Scores} scores - Score of the article; the stars of the table are added here.
+ * @returns {string} HTML.
+ */
+function renderTable(rows, linkHref, footnotes, scores) {
+  const headers = tableCells(rows[0]);
+  const totals = new Array(headers.length).fill(0);
+  let starred = false;
+  const html = ['<div class="table-wrap"><table>'];
+  const headerCells = [];
+  for (const header of headers) {
+    headerCells.push('<th>' + inline(header, linkHref, footnotes) + '</th>');
+  }
+  html.push('<tr>' + headerCells.join('') + '</tr>');
+  for (let index = 2; index < rows.length; index += 1) {
+    const cells = tableCells(rows[index]);
+    const bodyCells = [];
+    for (let column = 0; column < headers.length; column += 1) {
+      let cell = '';
+      if (column < cells.length) {
+        cell = cells[column];
+      }
+      const count = starsOfCell(cell);
+      if (count > 0) {
+        starred = true;
+      }
+      totals[column] += count;
+      bodyCells.push('<td>' + tableCellHtml(cell, linkHref, footnotes) + '</td>');
+    }
+    html.push('<tr>' + bodyCells.join('') + '</tr>');
+  }
+  if (starred) {
+    const totalCells = ['<td>Total</td>'];
+    for (let column = 1; column < headers.length; column += 1) {
+      totalCells.push('<td>★ ' + String(totals[column]) + '</td>');
+      let sum = scores.byHeader.get(headers[column]);
+      if (sum === undefined) {
+        sum = 0;
+      }
+      scores.byHeader.set(headers[column], sum + totals[column]);
+    }
+    html.push('<tr class="total">' + totalCells.join('') + '</tr>');
+  }
+  html.push('</table></div>');
+  return html.join('\n');
+}
+
+/**
+ * The HTML of the score of an article: for each column header of its star tables, the sum of its stars.
+ *
+ * @param {Scores} scores - Score of the article, after its tables were rendered.
+ * @returns {string} The paragraph, or an empty string when the article has no star table.
+ */
+function scoreHtml(scores) {
+  if (scores.byHeader.size === 0) {
+    return '';
+  }
+  const sides = [];
+  for (const header of scores.byHeader.keys()) {
+    sides.push('<span class="score-side">' + escapeHtml(header) + ' <strong>★ ' + String(scores.byHeader.get(header)) + '</strong></span>');
+  }
+  return '<p class="score">' + sides.join('') + '</p>';
+}
+
+/**
  * Convert an article body from Markdown to HTML (single-language layout).
  *
  * @param {string} markdown - Article body.
@@ -1269,9 +1468,10 @@ function markdownToHtml(markdown, outputDir, articleRelativePath) {
 
 /**
  * Convert an article body from Markdown to HTML. Every non-empty line is a
- * block: a heading, a list item, an image or a paragraph. Footnote
- * definitions are taken out of the text and rendered as a footnotes section
- * at the end.
+ * block: a heading, a list item, an image, a table (with the lines that
+ * follow it) or a paragraph. A paragraph that is exactly `{{score}}` becomes
+ * the score of the star tables of the article. Footnote definitions are taken
+ * out of the text and rendered as a footnotes section at the end.
  *
  * @param {string} markdown - Article body.
  * @param {string} outputDir - Directory of the page in the build directory.
@@ -1296,8 +1496,10 @@ function renderMarkdown(markdown, outputDir, articleDir) {
   const lines = normalizeNewlines(markdown).split('\n');
   const footnotes = createFootnotes(collectFootnoteDefinitions(lines));
   const state = { html: [], openList: '' };
-  for (const line of lines) {
-    const trimmed = line.trim();
+  const scores = { byHeader: new Map() };
+  const scorePositions = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const trimmed = lines[index].trim();
     if (trimmed === '') {
       closeList(state);
       continue;
@@ -1335,6 +1537,28 @@ function renderMarkdown(markdown, outputDir, articleDir) {
 
     closeList(state);
 
+    let next;
+    if (index + 1 < lines.length) {
+      next = lines[index + 1].trim();
+    }
+    if (isTableStart(trimmed, next)) {
+      const rows = [trimmed, next];
+      index += 2;
+      while (index < lines.length && isTableRow(lines[index].trim())) {
+        rows.push(lines[index].trim());
+        index += 1;
+      }
+      index -= 1;
+      state.html.push(renderTable(rows, linkHref, footnotes, scores));
+      continue;
+    }
+
+    if (trimmed === SCORE_PLACEHOLDER) {
+      scorePositions.push(state.html.length);
+      state.html.push('');
+      continue;
+    }
+
     const image = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (image !== null) {
       state.html.push(renderImage(image[1], image[2].trim(), outputDir, path.join(articleDir, 'images'), linkHref));
@@ -1344,11 +1568,20 @@ function renderMarkdown(markdown, outputDir, articleDir) {
     state.html.push('<p>' + inline(trimmed, linkHref, footnotes) + '</p>');
   }
   closeList(state);
+  for (const position of scorePositions) {
+    state.html[position] = scoreHtml(scores);
+  }
   const footnotesSection = renderFootnotes(footnotes, linkHref);
   if (footnotesSection !== '') {
     state.html.push(footnotesSection);
   }
-  return state.html.join('\n');
+  const blocks = [];
+  for (const block of state.html) {
+    if (block !== '') {
+      blocks.push(block);
+    }
+  }
+  return blocks.join('\n');
 }
 
 // ---------------------------------------------------------------------------

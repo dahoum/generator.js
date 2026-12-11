@@ -355,7 +355,7 @@ unless `generator.yaml` names one as an exception. The log of the build counts t
 Supported: `#`–`######` headings, `-`/`*` and `1.` lists, `_em_`/`*em*`,
 `__strong__`/`**strong**`, `` `code` ``, `[links](url)` (`pdfs/…` links are
 resolved), bare `https://` URLs, `![caption](images/…)` on its own line (the caption is shown below the image in
-`<p class="article-caption">`), and inline HTML. Every non-empty line is its own paragraph.
+`<p class="article-caption">`), tables (below), and inline HTML. Every other non-empty line is its own paragraph.
 
 ### Footnotes
 
@@ -383,6 +383,45 @@ Brooks counted these lines.[^brooks]
   reference is left out. An article without references has no footnotes section.
 - Footnotes work in the article body only: home page paragraphs and section
   introductions leave the syntax as text, and image captions cannot contain `]`.
+
+### Tables
+
+Tables follow GitHub's syntax: a header row, a delimiter row of dashes with as
+many cells (a `:` for the alignment is allowed and ignored), then the rows.
+The pipes at the start and at the end of a row are optional, and `\|` is a pipe
+inside a cell. The cells may contain inline Markdown (emphasis, links, code).
+
+```
+| Feature | Oliva | Competitors |
+| --- | --- | --- |
+| MQTT broker | ***** Half a broker, inside our backend | MQTT-as-a-service |
+```
+
+- A table becomes `<div class="table-wrap"><table>`, a `<tr>` of `<th>` for the
+  header, a `<tr>` of `<td>` per row, then `</table></div>`.
+- A table ends at the first line that is no row (a line without a pipe, or an
+  empty line). A row with fewer cells than the header gets empty cells; extra
+  cells are dropped. Without a matching delimiter row, the lines stay paragraphs.
+
+#### Stars
+
+A body cell that begins with one to five asterisks, followed by a space or by
+nothing else, shows that many stars of five, then the rest of its text:
+`<span class="stars" title="3 of 5"><span class="stars-on">★★★</span><span class="stars-off">☆☆</span></span>`.
+Six asterisks, asterisks without a space (`***bold***`), asterisks in the middle
+of a cell and asterisks in the header are ordinary Markdown.
+
+- A table with at least one star ends with the row Total:
+  `<tr class="total"><td>Total</td><td>★ 7</td><td>★ 0</td></tr>`, the word
+  `Total`, then the sum of the stars of every other column.
+- A paragraph that is exactly `{{score}}` shows the stars of the whole article:
+  for every column header after the first of its star tables, in the order of
+  first appearance, the sum of its stars over all those tables, as
+  `<p class="score"><span class="score-side">Oliva <strong>★ 21</strong></span><span class="score-side">Competitors <strong>★ 0</strong></span></p>`.
+  The header text is escaped as HTML. Without star tables, `{{score}}` leaves
+  nothing. `{{score}}` inside a sentence stays as written.
+- Tables, stars and `{{score}}` work in the article body only, the same on
+  encrypted pages (the page is encrypted after it is made).
 
 ## Multilingual sites
 
