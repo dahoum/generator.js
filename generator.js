@@ -1497,7 +1497,6 @@ function renderMarkdown(markdown, outputDir, articleDir) {
   const footnotes = createFootnotes(collectFootnoteDefinitions(lines));
   const state = { html: [], openList: '' };
   const scores = { byHeader: new Map() };
-  const scorePositions = [];
   for (let index = 0; index < lines.length; index += 1) {
     const trimmed = lines[index].trim();
     if (trimmed === '') {
@@ -1554,8 +1553,7 @@ function renderMarkdown(markdown, outputDir, articleDir) {
     }
 
     if (trimmed === SCORE_PLACEHOLDER) {
-      scorePositions.push(state.html.length);
-      state.html.push('');
+      state.html.push(SCORE_PLACEHOLDER);
       continue;
     }
 
@@ -1568,18 +1566,18 @@ function renderMarkdown(markdown, outputDir, articleDir) {
     state.html.push('<p>' + inline(trimmed, linkHref, footnotes) + '</p>');
   }
   closeList(state);
-  for (const position of scorePositions) {
-    state.html[position] = scoreHtml(scores);
+  const score = scoreHtml(scores);
+  const blocks = [];
+  for (const block of state.html) {
+    if (block !== SCORE_PLACEHOLDER) {
+      blocks.push(block);
+    } else if (score !== '') {
+      blocks.push(score);
+    }
   }
   const footnotesSection = renderFootnotes(footnotes, linkHref);
   if (footnotesSection !== '') {
-    state.html.push(footnotesSection);
-  }
-  const blocks = [];
-  for (const block of state.html) {
-    if (block !== '') {
-      blocks.push(block);
-    }
+    blocks.push(footnotesSection);
   }
   return blocks.join('\n');
 }

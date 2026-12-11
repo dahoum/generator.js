@@ -131,6 +131,8 @@ function noTable() {
   assert.strictEqual(render('a | b\n--- | x---'), '<p>a | b</p>\n<p>--- | x---</p>');
   assert.strictEqual(render('a \\| b\n--- | ---'), '<p>a \\| b</p>\n<p>--- | ---</p>');
   assert.strictEqual(render('a\n---'), '<p>a</p>\n<p>---</p>');
+  assert.strictEqual(render('a\n| --- |'), '<p>a</p>\n<p>| --- |</p>');
+  assert.strictEqual(render('| a |\n---'), '<p>| a |</p>\n<p>---</p>');
   assert.strictEqual(render('a | b'), '<p>a | b</p>');
   assert.strictEqual(render('a | b\n\n--- | ---'), '<p>a | b</p>\n<p>--- | ---</p>');
 }
