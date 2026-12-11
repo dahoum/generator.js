@@ -628,6 +628,37 @@ async function keyKeptForThirtyDays() {
 test('simulator: the browser forgets the key 30 days after the link was opened; the link opens the site again', keyKeptForThirtyDays);
 
 /**
+ * The invitation opened from a mail app in the tab that shows the public page already: the browser only changes the
+ * fragment, the page loads again, and the welcome page shows at once. A second link, of another recipient, opened in
+ * the tab of the welcome page, loads the page again too; an anchor does not.
+ *
+ * @returns {Promise<void>} Resolves when the checks are done.
+ */
+async function invitationInAnOpenTab() {
+  const builds = buildTwice(makeTechnologySite, undefined, ['index.html']);
+  const storage = new Map();
+  const publicPage = await openPage(builds.encrypted, '', storage);
+  assert.deepStrictEqual(publicPage.documentCalls, []);
+  publicPage.changeFragment(keyHash(SECRET, RECIPIENTS[0]));
+  assert.strictEqual(publicPage.reloads, 1);
+
+  // Loaded again, at the address with the key: the welcome page of the recipient.
+  const welcome = await openPage(builds.encrypted, keyHash(SECRET, RECIPIENTS[0]), storage);
+  assert.deepStrictEqual(welcome.written, [generator.recipientPage(fixtures.WELCOME_TEMPLATE, RECIPIENTS[0], 'en')]);
+  welcome.changeFragment('#top');
+  assert.strictEqual(welcome.reloads, 0);
+  welcome.changeFragment(keyHash(SECRET, RECIPIENTS[1]));
+  assert.strictEqual(welcome.reloads, 1);
+
+  // An encrypted page open without a key: the link to it loads it again.
+  const article = await openPage(builds.encrypted, 'cat/a-first.html', new Map());
+  assert.deepStrictEqual(article.documentCalls, []);
+  article.changeFragment(keyHash(SECRET, RECIPIENTS[1]));
+  assert.strictEqual(article.reloads, 1);
+}
+test('simulator: a link opened in the tab that shows its address already loads the page again, and the welcome page shows', invitationInAnOpenTab);
+
+/**
  * Without exceptions, every page is encrypted inside an empty page, and the invitation opens index.html directly.
  *
  * @returns {Promise<void>} Resolves when the checks are done.

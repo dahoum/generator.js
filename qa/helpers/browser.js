@@ -78,6 +78,11 @@ const CONTENT_TYPES = {
  * @property {Array<{method: string, args: Array<*>}>} cryptoCalls - The calls of crypto.subtle, in order.
  * @property {Map<string, Blob>} blobs - The blobs given an address by URL.createObjectURL, by address.
  * @property {Map<string, string>} sessionStorage - The sessionStorage of this tab, which the loader must leave empty.
+ * @property {Array<{type: string, listener: () => void}>} listeners - The event listeners of the window; document.open
+ *   erases them, as the HTML standard says.
+ * @property {number} reloads - How often location.reload was called.
+ * @property {(hash: string) => void} changeFragment - Change the fragment of the address without loading the page, as
+ *   a link to the same address with another fragment does, and fire `hashchange`.
  */
 
 /**
@@ -238,6 +243,9 @@ function createBrowser(options) {
     cryptoCalls: [],
     blobs: new Map(),
     sessionStorage: new Map(),
+    listeners: [],
+    reloads: 0,
+    changeFragment: changeFragment,
   };
 
   /**
@@ -269,6 +277,7 @@ function createBrowser(options) {
   function open() {
     records.documentCalls.push('open');
     records.timeline.push('open');
+    records.listeners = [];
   }
 
   /**
@@ -470,6 +479,49 @@ function createBrowser(options) {
     return blobAddress;
   }
 
+  /**
+   * window.addEventListener: record a listener; the same listener of the same type is added once, as in a browser.
+   *
+   * @param {string} type - The type of the event.
+   * @param {() => void} listener - The listener.
+   * @returns {void}
+   */
+  function addEventListener(type, listener) {
+    for (const entry of records.listeners) {
+      if (entry.type === type && entry.listener === listener) {
+        return;
+      }
+    }
+    records.listeners.push({ type: type, listener: listener });
+  }
+
+  /**
+   * location.reload: record the call; the test loads the page again when it needs to.
+   *
+   * @returns {void}
+   */
+  function reload() {
+    records.reloads += 1;
+  }
+
+  /**
+   * Change the fragment of the address without loading the page, and fire `hashchange` at the listeners of the window.
+   *
+   * @param {string} hash - The new fragment, with `#`, or an empty string.
+   * @returns {void}
+   */
+  function changeFragment(hash) {
+    const changed = new URL(browserWindow.location.href);
+    changed.hash = hash;
+    browserWindow.location.href = changed.href;
+    browserWindow.location.hash = changed.hash;
+    for (const entry of records.listeners.slice()) {
+      if (entry.type === 'hashchange') {
+        entry.listener();
+      }
+    }
+  }
+
   BrowserUrl.createObjectURL = createObjectURL;
   const browserWindow = {
     location: {
@@ -478,7 +530,9 @@ function createBrowser(options) {
       pathname: address.pathname,
       search: address.search,
       hash: address.hash,
+      reload: reload,
     },
+    addEventListener: addEventListener,
     history: { replaceState: replaceState },
     document: { open: open, write: write, close: close, querySelectorAll: querySelectorAll, documentElement: {} },
     setTimeout: setTimeout,

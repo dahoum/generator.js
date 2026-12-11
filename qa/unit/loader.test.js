@@ -169,6 +169,46 @@ function keyOrAnchor() {
 test('keyFromLink tells a key of 43 base64url characters from an anchor, and still reads #key=', keyOrAnchor);
 
 /**
+ * keyInFragment gives the key of a fragment and nothing for an anchor or an empty fragment, and reads no window.
+ *
+ * @returns {void}
+ */
+function keyOfAFragment() {
+  const key = 'Az09_-' + 'b'.repeat(37);
+  assert.strictEqual(generator.keyInFragment('#' + key), key);
+  assert.strictEqual(generator.keyInFragment('#key=' + key), key);
+  assert.strictEqual(generator.keyInFragment('#key=abc-_9'), 'abc-_9');
+  for (const fragment of ['', '#', '#portal', '#key=', '#' + key.slice(1), '#' + key + 'c', '#x' + key, key, '#key=a b']) {
+    assert.strictEqual(generator.keyInFragment(fragment), '', fragment);
+  }
+}
+test('keyInFragment tells a key from an anchor', keyOfAFragment);
+
+/**
+ * reloadForKey loads the page again when the fragment is a key, and leaves an anchor and an empty fragment alone; the
+ * page loaded again takes the key, so the listener neither keeps it nor takes it out of the address bar.
+ *
+ * @returns {void}
+ */
+function reloadingForAKey() {
+  const key = 'Az09_-' + 'b'.repeat(37);
+  for (const hash of ['#' + key, '#key=' + key]) {
+    const storage = new Map();
+    const browser = browserWith(hash, storage);
+    generator.reloadForKey(browser.window);
+    assert.strictEqual(browser.reloads, 1, hash);
+    assert.deepStrictEqual(Array.from(storage), [], hash);
+    assert.deepStrictEqual(browser.replacedStates, [], hash);
+  }
+  for (const hash of ['', '#portal', '#key=', '#' + key.slice(1)]) {
+    const browser = browserWith(hash, new Map());
+    generator.reloadForKey(browser.window);
+    assert.strictEqual(browser.reloads, 0, hash);
+  }
+}
+test('reloadForKey loads the page again for a key in the fragment, never for an anchor', reloadingForAKey);
+
+/**
  * The key kept in the browser for 30 days, if any; the sessionStorage of the tab does not count.
  *
  * @returns {void}
@@ -554,6 +594,70 @@ async function visiblePageStays() {
 test('loadEncryptedPage leaves the visible page without a fitting key', visiblePageStays);
 
 /**
+ * The number of `hashchange` listeners of the window of a simulated browser.
+ *
+ * @param {Object} browser - The simulated browser.
+ * @returns {number} The number.
+ */
+function hashListeners(browser) {
+  let count = 0;
+  for (const entry of browser.listeners) {
+    if (entry.type === 'hashchange') {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * A key that comes in the fragment after the page has loaded, as when a link to the same address opens in the tab
+ * that shows it already, loads the page again; an anchor or an empty fragment does not. This holds on the public page
+ * and on an encrypted page, without a key, with storage switched off, with a key that opens no envelope, and after the
+ * document was replaced, which erases the listeners of the window.
+ *
+ * @returns {Promise<void>} Resolves when the checks are done.
+ */
+async function keyInAnOpenTab() {
+  const content = await contentKey();
+  const data = pageData(content.bytes, '<p>The home page</p>');
+  const first = generator.recipientKey(SECRET, RECIPIENTS[0].mail).toString('base64url');
+  const second = generator.recipientKey(SECRET, RECIPIENTS[1].mail).toString('base64url');
+  const stranger = generator.recipientKey(SECRET, 'c@b.c').toString('base64url');
+  /** @type {Array<[string, (Map<string, string>|null), Array<string>]>} */
+  const cases = [
+    // No key: the visible page stays.
+    ['', new Map(), []],
+    ['', null, []],
+    ['#portal', new Map(), []],
+    // A key that opens no envelope: the visible page stays.
+    ['#' + stranger, new Map(), []],
+    // A key: the document is replaced.
+    ['#' + first, new Map(), ['open', 'write', 'close']],
+    ['', new Map([['generator.js key', keptValue(browsers.NOW, first)]]), ['open', 'write', 'close']],
+    ['#' + first, null, ['open', 'write', 'close']],
+  ];
+  for (const entry of cases) {
+    for (const pageKind of ['encrypted', 'public']) {
+      const label = pageKind + ' ' + entry[0] + ' ' + String(entry[1] === null);
+      const browser = browserWith(entry[0], entry[1]);
+      await generator.loadEncryptedPage(browser.window, data[pageKind]);
+      assert.deepStrictEqual(browser.documentCalls, entry[2], label);
+      assert.strictEqual(hashListeners(browser), 1, label);
+      for (const anchor of ['#portal', '', '#key=']) {
+        browser.changeFragment(anchor);
+        assert.strictEqual(browser.reloads, 0, label + ' ' + anchor);
+      }
+      browser.changeFragment('#' + second);
+      assert.strictEqual(browser.reloads, 1, label);
+      browser.changeFragment('#key=' + first);
+      assert.strictEqual(browser.reloads, 2, label);
+      assert.deepStrictEqual(browser.documentCalls, entry[2], label);
+    }
+  }
+}
+test('loadEncryptedPage loads the page again when a key comes in the fragment later, also after the document is replaced', keyInAnOpenTab);
+
+/**
  * Let every pending promise job run, so that the loader goes as far as it can.
  *
  * @returns {Promise<void>} Resolves after the pending jobs.
@@ -667,5 +771,6 @@ async function styleSheetsFail() {
   browser.window.document.querySelectorAll = broken;
   await generator.loadEncryptedPage(browser.window, data.encrypted);
   assert.deepStrictEqual(browser.timeline, ['hidden true', 'open', 'write', 'close', 'hidden true', 'hidden false']);
+  assert.strictEqual(hashListeners(browser), 1);
 }
 test('loadEncryptedPage shows the page when the style sheets cannot be found', styleSheetsFail);

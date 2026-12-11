@@ -531,6 +531,13 @@ The links:
   bytes); any other fragment is an anchor and is left alone. The form of the
   links before 1.12.0, `#key=<key>`, still opens the site. The loader takes the
   key out of the address bar at once.
+- A link opened in a tab that shows its address already, such as the
+  invitation opened from a mail app while the public page is open in the
+  browser, shows the welcome page at once, without a refresh: the browser only
+  changes the fragment and does not load the page, so the loader loads the
+  page again when the fragment changes to a key. A new link with another key,
+  opened in the tab of a page of the site, does the same. An anchor such as
+  `#portal` never loads the page again.
 - The links never appear in a build, because the build logs of a host may be
   visible. Print them on your own computer, with the secret in the environment:
 
@@ -645,7 +652,11 @@ The checks of `--all` after `--partial`:
   the button of the welcome page leads to `home.html`, with a PNG image and an
   SVG logo decrypted and shown; an article opens in a new tab; a key kept 31
   days ago is forgotten, a key kept 29 days ago still opens the page; a visitor
-  without a key sees the public page. Safari is driven by `safaridriver`, which
+  without a key sees the public page; a link of the form before 1.12.0 still
+  opens a page; the invitation opened in the tab of the public page, which only changes
+  the fragment, shows the welcome page at once, a link of the second recipient
+  opened in the tab of the decrypted `home.html` loads it again with the new
+  key, and an anchor loads nothing. Safari is driven by `safaridriver`, which
   comes with macOS, over WebDriver with the `fetch` of Node; Google Chrome runs
   without a window and is driven over the DevTools protocol with the
   `WebSocket` of Node 22. No package is needed.

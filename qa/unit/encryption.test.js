@@ -574,7 +574,7 @@ function loaderScriptText() {
     names.push(loaderFunction.name);
   }
   assert.deepStrictEqual(names, [
-    'characterCode', 'decodeBase64Url', 'encodeBase64Url', 'keyFromLink', 'keptKey', 'decryptData',
+    'characterCode', 'decodeBase64Url', 'encodeBase64Url', 'keyInFragment', 'keyFromLink', 'reloadForKey', 'keptKey', 'decryptData',
     'openEnvelope', 'decryptReference', 'replaceReference', 'decryptReferences', 'styleSheetLoaded', 'styleSheetsLoaded',
     'loadEncryptedPage',
   ]);
