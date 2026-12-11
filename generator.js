@@ -4538,10 +4538,27 @@ function encodeBase64Url(browser, bytes) {
 }
 
 /**
- * The key in the link of the page: the fragment is the key, exactly 43
- * characters of base64url (32 bytes), or, in the links sent before 1.12.0,
- * `key=` and the key. Any other fragment, such as `#portal`, is an anchor and
- * is left alone. The key leaves the address bar
+ * The key in a fragment: the fragment is the key, exactly 43 characters of
+ * base64url (32 bytes), or, in the links sent before 1.12.0, `key=` and the
+ * key. Any other fragment, such as `#portal`, is an anchor. Runs in the browser.
+ *
+ * @param {string} fragment - The fragment of an address, with `#`, or an empty string.
+ * @returns {string} The key in base64url, or an empty string when the fragment is no key.
+ */
+function keyInFragment(fragment) {
+  const link = /^#(?:key=([\w-]+)|([\w-]{43}))$/.exec(fragment);
+  if (link === null) {
+    return '';
+  }
+  if (link[2] === undefined) {
+    return link[1];
+  }
+  return link[2];
+}
+
+/**
+ * The key in the link of the page (keyInFragment); an anchor is left alone.
+ * The key leaves the address bar
  * at once, so that copying the address does not share it, and is kept in the
  * browser (`localStorage`) with the moment the link was opened, so that the
  * links between the pages work, also in a new tab and on a later visit, for
@@ -4551,13 +4568,9 @@ function encodeBase64Url(browser, bytes) {
  * @returns {string} The key in base64url, or an empty string when the link holds none.
  */
 function keyFromLink(browser) {
-  const link = /^#(?:key=([\w-]+)|([\w-]{43}))$/.exec(browser.location.hash);
-  if (link === null) {
+  const key = keyInFragment(browser.location.hash);
+  if (key === '') {
     return '';
-  }
-  let key = link[2];
-  if (key === undefined) {
-    key = link[1];
   }
   browser.history.replaceState(null, '', browser.location.pathname + browser.location.search);
   try {
@@ -4566,6 +4579,24 @@ function keyFromLink(browser) {
     // Storage is switched off: the key opens this page only.
   }
   return key;
+}
+
+/**
+ * Load the page again when its fragment changes to a key: a link of the site
+ * opened in a tab that shows the same address already, such as the invitation
+ * from a mail app while the public page is open, only changes the fragment,
+ * and the browser does not load the page, so the loader would not see the
+ * key. Loaded again, the page takes the key from the link. A fragment that is
+ * no key, such as `#portal`, is an anchor, and the page stays. Runs in the
+ * browser, as the listener of the `hashchange` event of the window.
+ *
+ * @param {Browser} browser - The window of the page.
+ * @returns {void}
+ */
+function reloadForKey(browser) {
+  if (keyInFragment(browser.location.hash) !== '') {
+    browser.location.reload();
+  }
 }
 
 /**
@@ -4767,7 +4798,10 @@ async function styleSheetsLoaded(browser, timeLimit) {
  * seconds: the style sheet of a document replaced with `document.open()` does
  * not block rendering, and without the wait the browser paints the page
  * without its style, for example after the Back button. Without a key, or
- * with a key that opens no envelope, the visible page stays. Runs in the
+ * with a key that opens no envelope, the visible page stays. A key that
+ * comes later in the fragment loads the page again (reloadForKey): the
+ * listener is added at once, and again after `document.open()`, which erases
+ * the listeners of the window. Runs in the
  * browser: every encrypted page and the public page call it with their data.
  *
  * @param {Browser} browser - The window of the page.
@@ -4775,6 +4809,8 @@ async function styleSheetsLoaded(browser, timeLimit) {
  * @returns {Promise<void>} Resolves when the page is shown, or the visible page stays.
  */
 async function loadEncryptedPage(browser, data) {
+  const listener = reloadForKey.bind(null, browser);
+  browser.addEventListener('hashchange', listener);
   try {
     let key = keyFromLink(browser);
     if (key === '') {
@@ -4797,6 +4833,7 @@ async function loadEncryptedPage(browser, data) {
     browser.document.open();
     browser.document.write(html);
     browser.document.close();
+    browser.addEventListener('hashchange', listener);
     browser.document.documentElement.hidden = true;
     await styleSheetsLoaded(browser, 3000);
     browser.document.documentElement.hidden = false;
@@ -4813,7 +4850,9 @@ const LOADER_FUNCTIONS = [
   characterCode,
   decodeBase64Url,
   encodeBase64Url,
+  keyInFragment,
   keyFromLink,
+  reloadForKey,
   keptKey,
   decryptData,
   openEnvelope,
@@ -5248,6 +5287,7 @@ module.exports = {
   isStartOfFrameMarker: isStartOfFrameMarker,
   keptKey: keptKey,
   keyFromLink: keyFromLink,
+  keyInFragment: keyInFragment,
   languageDir: languageDir,
   languageFolders: languageFolders,
   languageLabel: languageLabel,
@@ -5292,6 +5332,7 @@ module.exports = {
   recipientTemplateName: recipientTemplateName,
   referenceFootnote: referenceFootnote,
   relativeUrl: relativeUrl,
+  reloadForKey: reloadForKey,
   renderArticle: renderArticle,
   renderFootnotes: renderFootnotes,
   renderImage: renderImage,

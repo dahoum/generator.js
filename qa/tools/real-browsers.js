@@ -19,7 +19,12 @@
  * 4. a key kept 31 days ago is forgotten, and home.html shows the public page;
  *    a key kept 29 days ago still opens home.html, and the 29 days stay;
  * 5. a visitor without a key sees the public page, at the address of the
- *    site and at the address of an encrypted page.
+ *    site and at the address of an encrypted page;
+ * 6. a link of the form before 1.12.0, `#key=`, still opens a page;
+ * 7. the invitation opened in the tab that shows the public page already,
+ *    which only changes the fragment, shows the welcome page at once; a link of
+ *    the second recipient opened in the tab of the decrypted home.html loads it
+ *    again with the new key; an anchor loads nothing.
  */
 
 const assert = require('node:assert');
@@ -112,6 +117,7 @@ const COMMAND_MILLISECONDS = 15000;
  * @typedef {Object} ExampleSite
  * @property {string} origin - The address of the site, such as `http://127.0.0.1:50123`.
  * @property {string} key - The key of Ivor Jüchtern in base64url.
+ * @property {string} secondKey - The key of the second recipient in base64url.
  */
 
 /**
@@ -383,6 +389,39 @@ function pressContinue() {
 }
 
 /**
+ * Open the address of the page with another fragment in the same tab, as a
+ * link from a mail app does when the tab shows that address already: the
+ * browser only changes the fragment. Runs in the browser.
+ *
+ * @param {string} fragment - The new fragment, without `#`.
+ * @returns {string} The path of the address.
+ */
+function openFragment(fragment) {
+  location.href = location.origin + location.pathname + '#' + fragment;
+  return location.pathname;
+}
+
+/**
+ * Mark the window of the page, so that a later look tells whether the page
+ * was loaded again: loading a page gives it a new window. Runs in the browser.
+ *
+ * @returns {boolean} True.
+ */
+function markWindow() {
+  /** @type {any} */ (window).generatorCheck = true;
+  return true;
+}
+
+/**
+ * Whether the window still carries the mark of markWindow. Runs in the browser.
+ *
+ * @returns {boolean} True when the page was not loaded again.
+ */
+function windowMarked() {
+  return /** @type {any} */ (window).generatorCheck === true;
+}
+
+/**
  * The script that runs a function of this file in the page.
  *
  * @param {Function} pageFunction - A function that runs in the browser.
@@ -520,21 +559,19 @@ async function publicPageStays(driver, pathname) {
  * @throws {Error} At the first check that fails, with what the page showed.
  */
 async function checkSite(driver, site) {
+  /**
+   * Whether the page is the welcome page of Ivor Jüchtern.
+   *
+   * @param {PageState} state - The state of the page.
+   * @returns {boolean} True when it is.
+   */
+  function welcomeShown(state) {
+    return state.heading === 'Welcome, Ivor!' && state.ready && !state.hidden;
+  }
+
   // 1. The invitation of Ivor Jüchtern: the welcome page; the key leaves the address bar and is kept with the moment.
   await visit(driver, site.origin + '/#' + site.key);
-  const welcome = await waitFor(
-    driver,
-    /**
-     * Whether the page is the welcome page of Ivor Jüchtern.
-     *
-     * @param {PageState} state - The state of the page.
-     * @returns {boolean} True when it is.
-     */
-    function welcomeShown(state) {
-      return state.heading === 'Welcome, Ivor!' && state.ready && !state.hidden;
-    },
-    'the welcome page of Ivor Jüchtern'
-  );
+  const welcome = await waitFor(driver, welcomeShown, 'the welcome page of Ivor Jüchtern');
   assert.ok(welcome.text.includes('If you are not Ivor Jüchtern w/ mail ij@ivorjuechtern.de'), 'the welcome page names Ivor Jüchtern, ü included');
   assert.strictEqual(welcome.hash, '', 'the key leaves the address bar');
   const kept = /^(\d+) ([\w-]+)$/.exec(welcome.stored);
@@ -583,6 +620,36 @@ async function checkSite(driver, site) {
   await visit(driver, site.origin + '/home.html#key=' + site.key);
   const old = await waitFor(driver, homeShown, 'home.html with a link of the old form #key=');
   assert.strictEqual(old.hash, '', 'the key of the old form leaves the address bar');
+
+  // 7. A link opened in the tab that shows its address already: only the fragment changes, and the page loads again.
+  assert.strictEqual(await driver.run(pageScript(forgetEverything, null)), 0);
+  await visit(driver, site.origin + '/');
+  await publicPageStays(driver, '/');
+  assert.strictEqual(await driver.run(pageScript(openFragment, site.key)), '/');
+  const invited = await waitFor(driver, welcomeShown, 'the welcome page at once, after the invitation in the tab of the public page');
+  assert.strictEqual(invited.hash, '', 'the key of the invitation in an open tab leaves the address bar');
+  assert.strictEqual(/^\d+ ([\w-]+)$/.exec(invited.stored)[1], site.key, 'the key of the invitation in an open tab is kept');
+  await visit(driver, site.origin + '/home.html');
+  await waitFor(driver, homeShown, 'home.html with the key of Ivor Jüchtern');
+  assert.strictEqual(await driver.run(pageScript(markWindow, null)), true);
+  await driver.run(pageScript(openFragment, 'portal'));
+  await pause(1000);
+  assert.strictEqual(await driver.run(pageScript(windowMarked, null)), true, 'an anchor does not load the page again');
+  await driver.run(pageScript(openFragment, site.secondKey));
+  const second = await waitFor(
+    driver,
+    /**
+     * Whether home.html shows again, with the key of the second recipient kept.
+     *
+     * @param {PageState} state - The state of the page.
+     * @returns {boolean} True when it does.
+     */
+    function secondKeyShown(state) {
+      return homeShown(state) && state.stored !== null && state.stored.endsWith(' ' + site.secondKey);
+    },
+    'home.html loaded again with the key of the second recipient'
+  );
+  assert.strictEqual(second.hash, '', 'the second key leaves the address bar');
 }
 
 // ---------------------------------------------------------------------------
@@ -984,6 +1051,7 @@ async function checkInBrowsers(browsers, print) {
     const site = {
       origin: served.origin,
       key: generator.recipientKey(fixtures.EXAMPLE_SECRET, fixtures.EXAMPLE_RECIPIENTS[0].mail).toString('base64url'),
+      secondKey: generator.recipientKey(fixtures.EXAMPLE_SECRET, fixtures.EXAMPLE_RECIPIENTS[1].mail).toString('base64url'),
     };
     for (const browser of browsers) {
       const start = Date.now();
@@ -998,7 +1066,7 @@ async function checkInBrowsers(browsers, print) {
       }
       print(
         browser.name + ': the welcome page, home.html with its image, a new tab, the 30 days of the key and the public page ' +
-        'without a key: passed in ' + ((Date.now() - start) / 1000).toFixed(1) + ' s'
+        'without a key, the old link and a link in an open tab: passed in ' + ((Date.now() - start) / 1000).toFixed(1) + ' s'
       );
     }
   } finally {
