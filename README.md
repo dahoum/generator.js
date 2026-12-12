@@ -105,6 +105,8 @@ content/capabilities/portal/flowchart-animation/pdfs/       →   public/capabil
   `{{link:page/section/article}}`: a template links to a page of a two-level article
   with `{{root}}capabilities/portal/flowchart-animation.html`, and the list below links
   the articles for you.
+- `{{back}}` in `article.html` links an article back to the template page whose list names its section:
+  `capabilities/portal/flowchart-animation.html` gets `../../capabilities.html` (see [The Back link](#the-back-link)).
 - On an encrypted site, the pages and the files of two-level articles are encrypted like every other.
 - Dated content stands directly under the page (`content/<page>/<yyyy>/<mm>/<dd>/…`),
   also beside sections. A section holds undated content only.
@@ -137,6 +139,10 @@ content/updates/2026/12/06/weekly-update/README.md   →   public/updates/2026/1
   `{{link:section/yyyy/mm/dd/article}}` links to a dated article.
 - Dated articles are listed in `{{categories}}` like every other article
   (`toc: false` hides one).
+- `{{back}}` in `article.html` links a dated article back to the template page that holds `{{dated:<section>}}`,
+  `{{dated:<section>:older}}` or `{{latest:<section>}}` of its section: `updates/2026/12/10/daily-update.html` gets
+  `../../../../home.html` (see [The Back link](#the-back-link)). Dated content directly under a page belongs to the
+  section of the page.
 - The frontmatter field `updated: yyyy-mm-dd` works on every article, dated or
   undated: the day it was last corrected, written by hand. A value that is no
   real date written that way stops the build and names the file.
@@ -158,6 +164,7 @@ An article with the category `Home`, from `category: Home` or from the folder `h
 | `{{ogImage}}`, `{{ogImageWidth}}`, `{{ogImageHeight}}`, `{{ogUrl}}` | social-media tags |
 | `{{lang}}` | article language |
 | `{{logoHref}}` | link to the home page |
+| `{{back}}` | link to the page that lists the article: the page of its `{{sections:…}}` list, or of the `{{dated:…}}` or `{{latest:…}}` of its section, otherwise the home page (see [The Back link](#the-back-link)); in `article.html` only |
 | `{{categories}}` | table of contents (`index.html` and the template pages) |
 | `{{footer}}` | contents of `templates/footer.html` |
 | `{{root}}` | relative path from the page to the site root (`""`, `"../"`, …), usable in templates and the footer |
@@ -312,6 +319,31 @@ becomes
   (content/capabilities/overview/) and section folders (content/capabilities/batteries/).
   A page that a {{sections:…}} list names holds section folders only.`
 
+### The Back link
+
+`{{back}}` in `article.html` is the address, relative to the article page, of the page that lists the article:
+
+```html
+<a class="article-back" href="{{back}}">&larr; Back</a>
+```
+
+- A two-level article (`content/<page>/<section>/<article>/`) leads back to the page whose
+  `{{sections:…}}` list names `<page>/<section>`: `capabilities/portal/flowchart-animation.html` gets
+  `../../capabilities.html`.
+- A dated article (`content/<section>/<yyyy>/<mm>/<dd>/<article>/`, also dated content directly under a page) leads
+  back to the page that holds `{{dated:<section>}}`, `{{dated:<section>:older}}` or `{{latest:<section>}}`:
+  `updates/2026/12/10/daily-update.html` gets `../../../../home.html`.
+- Every other article, a dated article whose section no page lists, and every article of a multilingual site lead
+  back to the home page: the same address as `{{logoHref}}` on that page.
+- The pages that list are `index.html` and the template pages; a list in `article.html` itself makes no page. Two
+  pages may name the same section (the build allows it); then `index.html` comes first, and otherwise the first
+  template page by file name.
+- `{{back}}` is filled in article pages only, like `{{title}}`. In `index.html`, in the template pages, in
+  `footer.html` and in the text of an article it stays as written, and the build warns about it as an unfilled
+  placeholder.
+- An article template without `{{back}}` builds every page as before.
+- On an encrypted site the Back link is a link to a page (`.html`): the loader leaves it as it is.
+
 ### Template pages
 
 Every `.html` file of `templates/` is built as a page at the top of the site, in
@@ -332,7 +364,7 @@ A template page gets the placeholders of the home page that make sense on every 
 `{{categories}}` (the table of contents), `{{dated:section}}`, `{{latest:section}}`, and, in a multilingual
 site, `{{text.key}}`, `{{link:section/article}}`, `{{languageSwitch}}`,
 `{{alternateLinks}}` and `{{languageRedirect}}` (empty: only the home page redirects).
-It gets no article fields (`{{title}}`, `{{content}}`, …) and no home article fields
+It gets no article fields (`{{title}}`, `{{content}}`, `{{back}}`, …) and no home article fields
 (`{{homeTitle}}` and the others). A placeholder that stays unfilled is a warning that
 names the page.
 
