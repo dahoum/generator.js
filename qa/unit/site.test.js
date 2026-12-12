@@ -35,6 +35,7 @@ function settingsFor(root, changes) {
       defaultLang: 'en',
       logger: fixtures.recordingLogger(),
       homeDir: path.join(root, 'home'),
+      listingPages: new Map(),
     },
     changes
   );
@@ -215,6 +216,7 @@ function optionDefaults() {
     dated: new Map(),
     sectionLists: new Map(),
     sectionArticles: new Map(),
+    listingPages: new Map(),
   });
   const fromCwd = generator.resolveOptions(undefined);
   assert.strictEqual(fromCwd.rootDir, process.cwd());
@@ -260,6 +262,7 @@ function optionOverrides() {
     dated: new Map(),
     sectionLists: new Map(),
     sectionArticles: new Map(),
+    listingPages: new Map(),
   });
   assert.strictEqual(resolved.environment, environment);
   assert.strictEqual(generator.resolveOptions({ terminal: false }).terminal, false);
