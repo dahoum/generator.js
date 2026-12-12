@@ -310,6 +310,9 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  *   `{{sections:…}}`; filled by the build once the templates are read.
  * @property {Map<string, Array<SectionEntry>>} sectionArticles - The undated articles of every section folder, by
  *   `<page>/<section>`; filled by the build once the articles are known, and used for `{{sections:…}}`.
+ * @property {Map<string, string>} listingPages - The page that lists the articles of a section, by
+ *   `sections:<page>/<section>` and `dated:<section>`; filled by the build once the templates are checked, and used for
+ *   `{{back}}` (see listingPagesOfTemplates).
  */
 
 /**
@@ -455,6 +458,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @property {string} sourceDir - The article's folder in the content directory.
  * @property {string} lang - Language of the page.
  * @property {string} indexFile - The home page the logo links to.
+ * @property {string} backFile - The page that lists the article, which `{{back}}` links to: a template page, or the home page.
  */
 
 /**
@@ -1858,6 +1862,21 @@ function fillDatedLists(html, pageFile, lang, settings) {
 }
 
 /**
+ * The section that a `{{dated:…}}` or `{{latest:…}}` placeholder names: what follows `dated:` without the ending
+ * `:older`, or what follows `latest:`.
+ *
+ * @param {RegExpMatchArray} match - A match of DATED_OR_LATEST_PLACEHOLDER.
+ * @returns {string} The section folder.
+ */
+function datedSectionOfPlaceholder(match) {
+  let name = match[2];
+  if (match[1] === 'dated' && name.endsWith(OLDER_ENDING)) {
+    name = name.slice(0, -OLDER_ENDING.length);
+  }
+  return name;
+}
+
+/**
  * Check the lists and previews of dated articles that the templates name,
  * before anything is built: every section must be a section folder of the
  * content directory and hold dated articles only.
@@ -1870,10 +1889,7 @@ function fillDatedLists(html, pageFile, lang, settings) {
 function checkDatedLists(templates, settings) {
   for (const template of searchedTemplates(templates)) {
     for (const match of template.html.matchAll(DATED_OR_LATEST_PLACEHOLDER)) {
-      let name = match[2];
-      if (match[1] === 'dated' && name.endsWith(OLDER_ENDING)) {
-        name = name.slice(0, -OLDER_ENDING.length);
-      }
+      const name = datedSectionOfPlaceholder(match);
       const problem = datedSectionProblem(name, settings);
       if (problem !== '') {
         throw new Error(problem + ' It is named in ' + path.basename(settings.templatesDir) + '/' + template.name + '.');
@@ -2360,6 +2376,68 @@ function fillSectionLists(html, pageFile, settings) {
 }
 
 /**
+ * The pages that list articles, for `{{back}}`: for every section of a `{{sections:…}}` list, and for every section of
+ * dated content of a `{{dated:…}}` or `{{latest:…}}`, the first page that names it: `index.html` first, then the template
+ * pages by file name. `article.html` is no page of its own, and is not searched. Runs after the lists are checked.
+ *
+ * @param {Templates} templates - The templates.
+ * @returns {Map<string, string>} The file name of the page, by `sections:<page>/<section>` and by `dated:<section>`.
+ */
+function listingPagesOfTemplates(templates) {
+  const listing = new Map();
+  const pages = [{ name: 'index.html', html: templates.index }].concat(templates.pages);
+  for (const page of pages) {
+    for (const match of page.html.matchAll(SECTIONS_PLACEHOLDER)) {
+      const list = parseSectionList(match[1], page.name);
+      for (const name of list.sections) {
+        addListingPage(listing, 'sections:' + list.page + '/' + name, page.name);
+      }
+    }
+    for (const match of page.html.matchAll(DATED_OR_LATEST_PLACEHOLDER)) {
+      addListingPage(listing, 'dated:' + datedSectionOfPlaceholder(match), page.name);
+    }
+  }
+  return listing;
+}
+
+/**
+ * Note the page that lists a section, unless an earlier page lists it already.
+ *
+ * @param {Map<string, string>} listing - The pages found so far, by section.
+ * @param {string} key - `sections:<page>/<section>` or `dated:<section>`.
+ * @param {string} pageName - The file name of the page.
+ * @returns {void}
+ */
+function addListingPage(listing, key, pageName) {
+  if (!listing.has(key)) {
+    listing.set(key, pageName);
+  }
+}
+
+/**
+ * The page that lists an article of a single-language site, which `{{back}}` links to: for an article of a two-level
+ * section, the page of its `{{sections:…}}` list; for a dated article, the page of the `{{dated:…}}` or `{{latest:…}}`
+ * of its section; for every other article, and for an article whose section no page lists, the home page. A one-level
+ * article folder is never a section folder, so its path never matches a `{{sections:…}}` list.
+ *
+ * @param {Article} article - The article.
+ * @param {Settings} settings - Build settings, with the pages that list articles.
+ * @returns {string} Where the page is written.
+ */
+function listingPageOfArticle(article, settings) {
+  const parts = path.relative(settings.contentDir, article.filePath).split(path.sep);
+  let key = 'sections:' + parts.slice(0, 2).join('/');
+  if (article.date !== '') {
+    key = 'dated:' + parts[0];
+  }
+  let name = 'index.html';
+  if (settings.listingPages.has(key)) {
+    name = settings.listingPages.get(key);
+  }
+  return path.join(settings.buildDir, name);
+}
+
+/**
  * Turn the source of a Markdown file into an article.
  *
  * @param {string} source - File contents.
@@ -2660,6 +2738,7 @@ function resolveOptions(options) {
     dated: new Map(),
     sectionLists: new Map(),
     sectionArticles: new Map(),
+    listingPages: new Map(),
   };
   for (const name of ['contentDir', 'templatesDir', 'buildDir', 'stripImageMetadata', 'defaultLang', 'logger', 'homeDir', 'environment', 'terminal']) {
     if (given[name] !== undefined) {
@@ -2896,6 +2975,7 @@ function renderArticle(article, settings, templates) {
     sourceDir: location.articleDir,
     lang: lang,
     indexFile: path.join(settings.buildDir, 'index.html'),
+    backFile: listingPageOfArticle(article, settings),
   };
   const html = fillArticleTemplate(templates.article, article, target, settings);
   return { file: file, html: finishPage(fillSectionLists(fillDatedLists(html, file, lang, settings), file, settings), file, settings, templates.footer) };
@@ -2914,6 +2994,7 @@ function fillArticleTemplate(template, article, target, settings) {
   const outputDir = path.dirname(target.file);
   let html = fill(template, 'title', escapeQuotes(article.title));
   html = fill(html, 'logoHref', relativeUrl(outputDir, target.indexFile));
+  html = fill(html, 'back', relativeUrl(outputDir, target.backFile));
   html = fill(html, 'ogUrl', absoluteUrl(settings.siteUrl, path.relative(settings.buildDir, target.file)));
   html = fill(html, 'lang', target.lang);
 
@@ -3174,6 +3255,7 @@ function buildSite(settings) {
   const templates = loadTemplates(settings.templatesDir, recipientTemplateName(settings));
   checkSections(collection.pages, templates, settings);
   checkDatedLists(templates, settings);
+  settings.listingPages = listingPagesOfTemplates(templates);
   settings.sectionArticles = sectionArticlesOfPages(collection.articles, collection.pages, settings);
   const stats = prepareBuildDirectory(settings);
   fs.writeFileSync(path.join(settings.buildDir, 'index.html'), renderIndex(collection.articles, settings, templates));
@@ -4008,6 +4090,7 @@ function generateMultilingualSite(settings) {
       sourceDir: page.group.sourceDir,
       lang: page.article.lang,
       indexFile: indexFiles.get(page.article.lang),
+      backFile: indexFiles.get(page.article.lang),
     };
     const html = fillArticleTemplate(templates.article, page.article, target, settings);
     const translations = plan.files.get(page.group.id);
@@ -5253,6 +5336,7 @@ module.exports = {
   fillDateFields: fillDateFields,
   fillDatedLists: fillDatedLists,
   checkDatedLists: checkDatedLists,
+  datedSectionOfPlaceholder: datedSectionOfPlaceholder,
   introOfBody: introOfBody,
   latestPreviewHtml: latestPreviewHtml,
   fillHomeArticle: fillHomeArticle,
@@ -5293,6 +5377,8 @@ module.exports = {
   languageLabel: languageLabel,
   languageRedirectScript: languageRedirectScript,
   languageSwitch: languageSwitch,
+  listingPageOfArticle: listingPageOfArticle,
+  listingPagesOfTemplates: listingPagesOfTemplates,
   loadEncryptedPage: loadEncryptedPage,
   loadTemplates: loadTemplates,
   loadTexts: loadTexts,
