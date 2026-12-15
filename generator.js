@@ -362,6 +362,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @property {string} title - Article title (required frontmatter field).
  * @property {string} authors - Author line, or an empty string.
  * @property {string} image - Hero image path relative to the article folder, or an empty string.
+ * @property {string} card - Image for link previews (`card:` in the frontmatter), relative to the article folder, or an empty string; without it the previews show `image`.
  * @property {string} caption - Caption, `alt` text and description, or an empty string.
  * @property {string} lang - Language code, or an empty string for the default.
  * @property {(number|null)} order - Position in the table of contents, or null.
@@ -2405,6 +2406,7 @@ function parseArticleSource(source, filePath, defaultCategory) {
       title: fields.title,
       authors: fieldOrEmpty(fields, 'authors'),
       image: fieldOrEmpty(fields, 'image'),
+      card: fieldOrEmpty(fields, 'card'),
       caption: captionField(fields, filePath),
       lang: fieldOrEmpty(fields, 'lang'),
       order: parseOrder(fieldOrEmpty(fields, 'order')),
@@ -2841,28 +2843,42 @@ function renderIndex(articles, settings, templates) {
 }
 
 /**
+ * The image of the link previews of an article: its `card:`, or its `image:` when it has no card.
+ *
+ * @param {Article} article - The article.
+ * @returns {string} The image path relative to the article folder, or an empty string for an article with neither.
+ */
+function cardImage(article) {
+  if (article.card !== '') {
+    return article.card;
+  }
+  return article.image;
+}
+
+/**
  * Social media image fields of an article, with a warning for missing or small images.
  *
- * @param {Article} article - The article (with an image).
+ * @param {Article} article - The article (with a `card:` or an `image:`).
  * @param {PageTarget} target - Where the page and its files go.
  * @param {Settings} settings - Build settings.
  * @returns {{url: string, width: string, height: string}} Values for `og:image`, `og:image:width` and `og:image:height`.
  */
 function socialImage(article, target, settings) {
-  const imageInBuild = path.join(target.articleDir, article.image);
+  const card = cardImage(article);
+  const imageInBuild = path.join(target.articleDir, card);
   const result = {
     url: absoluteUrl(settings.siteUrl, path.relative(settings.buildDir, imageInBuild)),
     width: '',
     height: '',
   };
-  const size = getImageDimensions(path.join(target.sourceDir, article.image));
+  const size = getImageDimensions(path.join(target.sourceDir, card));
   if (size === null) {
-    settings.logger.warn("WARNING: Could not read dimensions for image '" + article.image + "'. Article: " + article.title);
+    settings.logger.warn("WARNING: Could not read dimensions for image '" + card + "'. Article: " + article.title);
     return result;
   }
   if (size.width < MIN_IMAGE_WIDTH || size.height < MIN_IMAGE_HEIGHT) {
     settings.logger.warn(
-      "WARNING: Image '" + article.image + "' is too small for social media cards. " +
+      "WARNING: Image '" + card + "' is too small for social media cards. " +
         'Recommended: at least ' + String(MIN_IMAGE_WIDTH) + 'x' + String(MIN_IMAGE_HEIGHT) + 'px. ' +
         'Actual: ' + String(size.width) + 'x' + String(size.height) + 'px. ' +
         'Article: ' + article.title
@@ -2925,13 +2941,17 @@ function fillArticleTemplate(template, article, target, settings) {
   }
 
   if (article.image !== '') {
-    const image = socialImage(article, target, settings);
     html = fill(html, 'image', relativeUrl(outputDir, path.join(target.articleDir, article.image)));
+  } else {
+    html = html.replace(/^\s*<img[^>]*src="{{image}}"[^>]*>\s*$/gm, '');
+  }
+
+  if (cardImage(article) !== '') {
+    const image = socialImage(article, target, settings);
     html = fill(html, 'ogImage', image.url);
     html = fill(html, 'ogImageWidth', image.width);
     html = fill(html, 'ogImageHeight', image.height);
   } else {
-    html = html.replace(/^\s*<img[^>]*src="{{image}}"[^>]*>\s*$/gm, '');
     html = html.replace(/^\s*<meta (property|name)="(og|twitter):image(:\w+)?"[^>]*>\s*$/gm, '');
   }
 
@@ -3328,6 +3348,7 @@ function parseTranslationSource(source, filePath, lang) {
       title: fields.title,
       authors: fieldOrEmpty(fields, 'authors'),
       image: fieldOrEmpty(fields, 'image'),
+      card: fieldOrEmpty(fields, 'card'),
       caption: captionField(fields, filePath),
       lang: lang,
       order: parseOrder(fieldOrEmpty(fields, 'order')),

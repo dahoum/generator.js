@@ -45,6 +45,7 @@ category: Renewable Energy   # default: the section folder (see below)
 title: The Grid              # required
 authors: Jane Doe
 image: images/1.jpeg         # hero image and og:image
+card: images/card.png        # image of the link previews instead of image: (see below)
 caption: Caption of the image, its alt text and og:description
 lang: de                     # default: defaultLang
 order: 1                     # position in the table of contents (lowest first); otherwise sorted by folder name
@@ -58,6 +59,12 @@ updated: 2026-12-08          # the day the article was last corrected, yyyy-mm-d
 description of the page for link previews (`og:description`). The field was named `explanation:` before version
 1.14.0: an article that still has `explanation:` stops the build with an error that names the file and says to write
 `caption:` instead.
+
+`card:` is the image that link previews show (`og:image` and `twitter:image`, with `og:image:width` and
+`og:image:height`) in place of `image:`, for example the hero image with the title on it, made for Facebook and
+LinkedIn (1200x630 px). The page itself still shows `image:`. Without `card:`, the previews show `image:`; an
+article with neither has no image tags. The card goes in the `images/` folder of the article like every image, and
+the build warns when it is smaller than 1200x627 px or cannot be read. (Since version 1.15.0.)
 
 The category is the heading of the article in the table of contents. An article
 without `category:` takes its section, the first folder below `content/`, as its
@@ -155,7 +162,7 @@ An article with the category `Home`, from `category: Home` or from the folder `h
 | `{{dated:section:older}}` | the same list without the newest article (see [The newest dated article](#the-newest-dated-article)) |
 | `{{latest:section}}` | the newest dated article of a section as a preview that links to it (see [The newest dated article](#the-newest-dated-article)); in the same templates as `{{dated:section}}` |
 | `{{sections:page/section,section,…}}` | the list of the undated articles of the named sections of a page, in that order, each with a heading (see [The list of sections](#the-list-of-sections)); in `index.html`, `article.html` and the template pages, not in `footer.html` |
-| `{{ogImage}}`, `{{ogImageWidth}}`, `{{ogImageHeight}}`, `{{ogUrl}}` | social-media tags |
+| `{{ogImage}}`, `{{ogImageWidth}}`, `{{ogImageHeight}}`, `{{ogUrl}}` | social-media tags: the `card:` of the article, or its `image:` (lines removed when it has neither) |
 | `{{lang}}` | article language |
 | `{{logoHref}}` | link to the home page |
 | `{{categories}}` | table of contents (`index.html` and the template pages) |
@@ -417,7 +424,7 @@ content/
     de-start.md  en-start.md      home: true → fills the home page of that language
 ```
 
-- Article frontmatter: `title` (required), `authors`, `image`, `caption`,
+- Article frontmatter: `title` (required), `authors`, `image`, `card`, `caption`,
   `order`, `toc`, `draft`, and `home: true` for the home page article. No `category`
   (the sections give the headings).
 - Section files: `title` (required) and `order`. Text below the frontmatter is
