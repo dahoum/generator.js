@@ -398,11 +398,11 @@ function makeSite() {
     'templates/images/nested/icon.png': metadataPng(),
     'templates/fonts/font.woff2': 'font-bytes',
     'content/home/start/start.md':
-      '---\ncategory: Home\ntitle: Welcome\nimage: images/home.jpg\ntoc: false\n---\nFirst _one_.\n\nSecond\nline.\n\n[Doc](pdfs/x.pdf)\n\nFourth\n\nFifth is ignored',
+      '---\npublish: true\ncategory: Home\ntitle: Welcome\nimage: images/home.jpg\ntoc: false\n---\nFirst _one_.\n\nSecond\nline.\n\n[Doc](pdfs/x.pdf)\n\nFourth\n\nFifth is ignored',
     'content/home/start/images/home.jpg': cameraJpeg(1),
-    'content/cat/b-second/b.md': '---\ncategory: Cat\ntitle: Second\nauthors: Ann\n---\nBody $$ text',
+    'content/cat/b-second/b.md': '---\npublish: true\ncategory: Cat\ntitle: Second\nauthors: Ann\n---\nBody $$ text',
     'content/cat/a-first/a.md':
-      '---\r\ncategory: Cat\r\ntitle: First "quoted"\r\nimage: images/p.jpg\r\ncaption: Ex "1"\r\nlang: de\r\norder: 2\r\n---\r\nHello',
+      '---\r\npublish: true\r\ncategory: Cat\r\ntitle: First "quoted"\r\nimage: images/p.jpg\r\ncaption: Ex "1"\r\nlang: de\r\norder: 2\r\n---\r\nHello',
     'content/cat/a-first/images/p.jpg': cameraJpeg(6),
     'content/cat/a-first/pdfs/doc.pdf': 'pdf-bytes',
     'content/cat/a-first/pdfs/scan.jpg': cameraJpeg(1),
@@ -480,11 +480,11 @@ function makeTechnologySite() {
     ),
     'templates/images/logo.svg': EXAMPLE_SVG,
     'content/home/home.md':
-      '---\ncategory: Start\ntitle: Oliva Energy\nimage: images/portal.png\n---\n[Portal](cat/a-first.html)\n[Controller](cat/c-third.html)\n' +
+      '---\npublish: true\ncategory: Start\ntitle: Oliva Energy\nimage: images/portal.png\n---\n[Portal](cat/a-first.html)\n[Controller](cat/c-third.html)\n' +
       '<img src="images/logo.svg" alt="Oliva Energy">',
     'content/home/images/portal.png': EXAMPLE_PNG,
     'content/cat/c-third/c.md':
-      '---\ncategory: Cat\ntitle: Third\n---\n![A photo](images/photo.png)\n[The report](pdfs/report.pdf)\n' +
+      '---\npublish: true\ncategory: Cat\ntitle: Third\n---\n![A photo](images/photo.png)\n[The report](pdfs/report.pdf)\n' +
       '<a href="c-third/images/photo.png">Zoom</a>\n[Top](#top)\n',
     'content/cat/c-third/images/photo.png': metadataPng(),
     'content/cat/c-third/pdfs/report.pdf': '%PDF-1.4 report',

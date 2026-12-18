@@ -263,7 +263,7 @@ function refusesInvalidSettings() {
     ['\n# comment\nEncrypted: true', 'generator.yaml, line 3: unknown setting "Encrypted".'],
     ['index.html: public', 'generator.yaml, line 1: unknown setting "index.html".'],
     ['encrypted:true', 'generator.yaml, line 1' + notUnderstood],
-    ['---\nencrypted: true', 'generator.yaml, line 1' + notUnderstood],
+    ['---\npublish: true\nencrypted: true', 'generator.yaml, line 1' + notUnderstood],
     ['just some text', 'generator.yaml, line 1' + notUnderstood],
     ['encrypted: true\n- name: A\n  mail: a@b.c', 'generator.yaml, line 2' + notUnderstood],
     ['- name: A\n  mail: a@b.c', 'generator.yaml, line 1' + notUnderstood],

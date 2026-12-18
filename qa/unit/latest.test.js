@@ -111,10 +111,10 @@ function makeSite(extra) {
     'templates/article.html': ARTICLE,
     'templates/archive.html': '<html><body>{{latest:updates}}</body></html>',
     'content/updates/2026/12/06/weekly-update/README.md':
-      '---\ntitle: Weekly Update\ncaption: A "controller" & more\nimage: images/p.jpg\n---\n## Heading\n\n![x](images/p.jpg)\n\n* item\n\nThis **week** we [shipped](https://example.com) `code` <b>and</b> A & B < C.[^1]\nSecond line.\n\n[^1]: A note.',
+      '---\npublish: true\ntitle: Weekly Update\ncaption: A "controller" & more\nimage: images/p.jpg\n---\n## Heading\n\n![x](images/p.jpg)\n\n* item\n\nThis **week** we [shipped](https://example.com) `code` <b>and</b> A & B < C.[^1]\nSecond line.\n\n[^1]: A note.',
     'content/updates/2026/12/06/weekly-update/images/p.jpg': fixtures.cameraJpeg(1),
-    'content/updates/2026/12/05/earlier/README.md': '---\ntitle: Earlier\n---\nEarlier text.',
-    'content/updates/2025/09/30/old/README.md': '---\ntitle: Old\n---\nOld text.',
+    'content/updates/2026/12/05/earlier/README.md': '---\npublish: true\ntitle: Earlier\n---\nEarlier text.',
+    'content/updates/2025/09/30/old/README.md': '---\npublish: true\ntitle: Old\n---\nOld text.',
     'content/updates/2026/12/07/draft/README.md': '---\ntitle: Draft\ndraft: true\n---\nNot yet.',
     'content/updates/2026/12/08/note/note.md': 'a note without frontmatter',
   });
@@ -220,8 +220,8 @@ test('{{latest:section}} is filled in articles and template pages, with links re
  */
 function imageAndIntro() {
   const root = makeSite({
-    'content/updates/2026/12/09/plain/README.md': '---\ntitle: Plain\n---\n# Only a heading',
-    'content/updates/2026/12/10/pic/README.md': '---\ntitle: Pic <1>\nimage: images/q.png\n---\nPicture.',
+    'content/updates/2026/12/09/plain/README.md': '---\npublish: true\ntitle: Plain\n---\n# Only a heading',
+    'content/updates/2026/12/10/pic/README.md': '---\npublish: true\ntitle: Pic <1>\nimage: images/q.png\n---\nPicture.',
     'content/updates/2026/12/10/pic/images/q.png': fixtures.cleanPng(),
   });
   build(root);
@@ -248,7 +248,7 @@ test('the preview has no image element without an image, and takes the alt text 
  */
 function sameDay() {
   const root = makeSite({
-    'content/updates/2026/12/06/zeta/README.md': '---\ntitle: Zeta\n---\nZeta text.',
+    'content/updates/2026/12/06/zeta/README.md': '---\npublish: true\ntitle: Zeta\n---\nZeta text.',
   });
   build(root);
   assert.ok(built(root, 'archive.html').includes('href="updates/2026/12/06/weekly-update.html"'));
@@ -279,7 +279,7 @@ test('a section without dated articles gives an empty preview and an empty older
 function oneArticle() {
   const root = makeSite({
     'templates/index.html': '[{{dated:one:older}}]',
-    'content/one/2026/01/01/a/README.md': '---\ntitle: A\n---\nText.',
+    'content/one/2026/01/01/a/README.md': '---\npublish: true\ntitle: A\n---\nText.',
   });
   build(root);
   assert.strictEqual(built(root, 'index.html'), '[]');
@@ -299,7 +299,7 @@ function errors() {
   assertBuildFails(build, older, ['The list news expects dated content', 'templates/archive.html']);
   assert.strictEqual(built(older, 'keep.txt'), 'kept');
   const undated = makeSite({
-    'content/updates/hardware/README.md': '---\ntitle: Hardware\n---\nBoards.',
+    'content/updates/hardware/README.md': '---\npublish: true\ntitle: Hardware\n---\nBoards.',
     'public/keep.txt': 'kept',
   });
   assertBuildFails(build, undated, ['The list updates expects dated content; content/updates/hardware/ is undated. It is named in templates/index.html.']);
@@ -317,7 +317,7 @@ test('a preview of an unknown or undated section stops the build before the buil
  */
 function inArticleText() {
   const root = makeSite({
-    'content/updates/2025/09/30/old/README.md': '---\ntitle: Old\n---\nSee {{latest:news}}.',
+    'content/updates/2025/09/30/old/README.md': '---\npublish: true\ntitle: Old\n---\nSee {{latest:news}}.',
   });
   assertBuildFails(build, root, ['The list news expects dated content; content/news/ is not a section of the site.']);
 }
@@ -365,17 +365,17 @@ function makeBilingualSite(extra) {
     'templates/article.html': ARTICLE,
     'templates/texts/de.json': '{}',
     'templates/texts/en.json': '{}',
-    'content/updates/de-neuigkeiten.md': '---\ntitle: Neuigkeiten\n---\n',
-    'content/updates/en-news.md': '---\ntitle: News\n---\n',
-    'content/updates/2026/12/06/weekly-update/de-wochenupdate.md': '---\ntitle: Wochenupdate\nimage: images/p.jpg\ncaption: Ein Bild\n---\nDiese Woche.',
-    'content/updates/2026/12/06/weekly-update/en-weekly-update.md': '---\ntitle: Weekly Update\nimage: images/p.jpg\n---\nThis week.',
+    'content/updates/de-neuigkeiten.md': '---\npublish: true\ntitle: Neuigkeiten\n---\n',
+    'content/updates/en-news.md': '---\npublish: true\ntitle: News\n---\n',
+    'content/updates/2026/12/06/weekly-update/de-wochenupdate.md': '---\npublish: true\ntitle: Wochenupdate\nimage: images/p.jpg\ncaption: Ein Bild\n---\nDiese Woche.',
+    'content/updates/2026/12/06/weekly-update/en-weekly-update.md': '---\npublish: true\ntitle: Weekly Update\nimage: images/p.jpg\n---\nThis week.',
     'content/updates/2026/12/06/weekly-update/images/p.jpg': fixtures.cameraJpeg(1),
-    'content/updates/2026/11/04/old/de-aelter.md': '---\ntitle: Älter\n---\nVorher.',
-    'content/updates/2026/12/07/only-english/en-only.md': '---\ntitle: Only English\n---\nEnglish text.',
-    'content/home/de-start.md': '---\ntitle: Start\n---\n',
-    'content/home/en-start.md': '---\ntitle: Start\n---\n',
-    'content/home/start/de-start.md': '---\ntitle: Start\nhome: true\n---\nHallo',
-    'content/home/start/en-start.md': '---\ntitle: Start\nhome: true\n---\nHello',
+    'content/updates/2026/11/04/old/de-aelter.md': '---\npublish: true\ntitle: Älter\n---\nVorher.',
+    'content/updates/2026/12/07/only-english/en-only.md': '---\npublish: true\ntitle: Only English\n---\nEnglish text.',
+    'content/home/de-start.md': '---\npublish: true\ntitle: Start\n---\n',
+    'content/home/en-start.md': '---\npublish: true\ntitle: Start\n---\n',
+    'content/home/start/de-start.md': '---\npublish: true\ntitle: Start\nhome: true\n---\nHallo',
+    'content/home/start/en-start.md': '---\npublish: true\ntitle: Start\nhome: true\n---\nHello',
   });
   if (extra !== undefined) {
     fixtures.writeFiles(root, extra);
@@ -430,14 +430,14 @@ function multilingualEmptyAndErrors() {
   });
   fs.rmSync(path.join(root, 'content', 'updates', '2026', '12', '06'), { recursive: true });
   fs.rmSync(path.join(root, 'content', 'updates', '2026', '12', '07'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'content', 'updates', '2026', '11', '04', 'old', 'de-aelter.md'), '---\ntitle: Älter\n---\nVorher.');
+  fs.writeFileSync(path.join(root, 'content', 'updates', '2026', '11', '04', 'old', 'de-aelter.md'), '---\npublish: true\ntitle: Älter\n---\nVorher.');
   buildBilingual(root);
   assert.ok(built(root, 'index.html').includes('Älter'));
   assert.strictEqual(built(root, 'english/index.html'), '[]');
   const unknown = makeBilingualSite({ 'templates/index.html': '{{latest:news}}', 'public/keep.txt': 'kept' });
   assertBuildFails(buildBilingual, unknown, ['The list news expects dated content; content/news/ is not a section of the site.', 'templates/index.html']);
   assert.strictEqual(built(unknown, 'keep.txt'), 'kept');
-  const undated = makeBilingualSite({ 'content/updates/hardware/de-platinen.md': '---\ntitle: Platinen\n---\n', 'public/keep.txt': 'kept' });
+  const undated = makeBilingualSite({ 'content/updates/hardware/de-platinen.md': '---\npublish: true\ntitle: Platinen\n---\n', 'public/keep.txt': 'kept' });
   assertBuildFails(buildBilingual, undated, ['The list updates expects dated content; content/updates/hardware/ is undated.', 'templates/index.html']);
   assert.strictEqual(built(undated, 'keep.txt'), 'kept');
 }

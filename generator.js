@@ -223,6 +223,22 @@ const EMPTY_PAGE = [
 const HEAD_START = /<head(?:\s[^>]*)?>/i;
 
 /**
+ * The three publication states of an article, from the least public to the
+ * most public: the frontmatter field of each, set to `true`, chooses it. When
+ * an article sets more than one, the first of this list counts; an article
+ * that sets none is a draft.
+ * @type {Array<string>}
+ */
+const PUBLICATION_STATES = ['draft', 'preview', 'publish'];
+
+/**
+ * The line that keeps a preview page out of search engines, and keeps them
+ * from following its links.
+ * @type {string}
+ */
+const PREVIEW_ROBOTS = '<meta name="robots" content="noindex, nofollow">';
+
+/**
  * The name of a folder that begins dated content: exactly four digits.
  * @type {RegExp}
  */
@@ -371,6 +387,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @property {string} updated - The day the article was last corrected (`updated:` in the frontmatter), `yyyy-mm-dd`, or an empty string.
  * @property {string} body - Markdown body.
  * @property {string} filePath - Path of the Markdown file.
+ * @property {boolean} preview - Whether the article is a preview (`preview: true`): built at its address, listed nowhere, not indexed.
  * @property {boolean} [home] - Multilingual sites: whether the article is the home article of its language (`home: true`).
  * @property {string} [slug] - Multilingual sites: the address part of the page, from the file name (`de-das-netz.md`).
  */
@@ -378,14 +395,17 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
 /**
  * @typedef {Object} ParseResult
  * @property {(Article|null)} article - The article, or null when the file is not published.
- * @property {boolean} draft - True when the file is marked `draft: true`.
+ * @property {boolean} draft - True when the file is a draft: marked `draft: true`, or marked with none of the three states.
  * @property {string} skipReason - Why the file is not published, or an empty string.
+ * @property {Array<string>} marked - The publication states the frontmatter sets to `true`, in the order of `PUBLICATION_STATES`.
  */
 
 /**
  * @typedef {Object} ArticleCollection
- * @property {Array<Article>} articles - Publishable articles, sorted.
- * @property {Array<string>} drafts - Files marked as drafts.
+ * @property {Array<Article>} articles - Articles to build, sorted: the published ones and the previews.
+ * @property {Array<string>} drafts - Files marked `draft: true`.
+ * @property {Array<string>} unmarked - Files with none of `draft: true`, `preview: true` and `publish: true`, which are drafts.
+ * @property {Array<{file: string, marked: Array<string>}>} conflicts - Files that set more than one state to `true`.
  * @property {Array<{file: string, reason: string}>} skipped - Files that cannot be published.
  * @property {Array<PageFolder>} pages - The page folders of the content directory with their section folders.
  */
@@ -460,8 +480,9 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
 
 /**
  * @typedef {Object} BuildResult
- * @property {Array<Article>} articles - Published articles.
+ * @property {Array<Article>} articles - Published articles, the previews included.
  * @property {string} outputDir - The build directory.
+ * @property {Array<string>} previews - The addresses of the preview pages, in the order they are built.
  */
 
 /**
@@ -1388,6 +1409,45 @@ function fieldOrEmpty(fields, name) {
 }
 
 /**
+ * The publication states that a frontmatter sets to `true`: `draft`, `preview`
+ * and `publish`, in this order. An empty value, or any value but `true`, does
+ * not set a state.
+ *
+ * @param {Object<string, string>} fields - Parsed frontmatter.
+ * @returns {Array<string>} The states set, the least public first; empty when none is set.
+ */
+function markedStates(fields) {
+  const marked = [];
+  for (const state of PUBLICATION_STATES) {
+    if (fieldOrEmpty(fields, state) === 'true') {
+      marked.push(state);
+    }
+  }
+  return marked;
+}
+
+/**
+ * The result for a file that is not built because it is a draft: marked
+ * `draft: true`, or marked with no state at all.
+ *
+ * @param {Array<string>} marked - The states the frontmatter sets, from markedStates.
+ * @returns {ParseResult} The result, without article.
+ */
+function draftResult(marked) {
+  return { article: null, draft: true, skipReason: 'draft', marked: marked };
+}
+
+/**
+ * Whether a file is a draft: the least public state it sets is `draft`, or it sets none.
+ *
+ * @param {Array<string>} marked - The states the frontmatter sets, from markedStates.
+ * @returns {boolean} True for a draft.
+ */
+function isDraft(marked) {
+  return marked.length === 0 || marked[0] === 'draft';
+}
+
+/**
  * The `caption:` of an article. The field was once named `explanation:`; an
  * article that still has `explanation:` stops the build, so that its caption
  * is not lost without a word.
@@ -1965,9 +2025,9 @@ function datedEntry(article, file, lang, articleDir) {
 }
 
 /**
- * The sections of a single-language site with their dated and undated articles.
+ * The sections of a single-language site with their dated and undated articles; a preview is in none.
  *
- * @param {Array<Article>} articles - The published articles.
+ * @param {Array<Article>} articles - The articles to build; the previews are left out.
  * @param {Settings} settings - Build settings.
  * @returns {Map<string, DatedSection>} Every folder of the content directory, by name.
  */
@@ -1981,7 +2041,7 @@ function datedSectionsOfArticles(articles, settings) {
   for (const article of articles) {
     const location = articleOutput(article, settings.contentDir);
     const parts = path.relative(settings.contentDir, article.filePath).split(path.sep);
-    if (parts.length < 2) {
+    if (parts.length < 2 || article.preview) {
       continue;
     }
     const section = sections.get(parts[0]);
@@ -2285,7 +2345,7 @@ function hasSectionFolder(pages, pageName, sectionName) {
 
 /**
  * The undated articles of every section folder, for `{{sections:…}}`, in the
- * order of the articles; an article with `toc: false` is left out.
+ * order of the articles; an article with `toc: false` and a preview are left out.
  *
  * @param {Array<Article>} articles - The published articles, sorted.
  * @param {Array<PageFolder>} pages - The page folders of the content directory.
@@ -2300,7 +2360,7 @@ function sectionArticlesOfPages(articles, pages, settings) {
   }
   for (const article of articles) {
     const dir = sectionFolderOfFile(settings.contentDir, article.filePath, sectionDirs);
-    if (dir !== '' && article.toc) {
+    if (dir !== '' && article.toc && !article.preview) {
       const location = articleOutput(article, settings.contentDir);
       byDir.get(dir).push({ title: article.title, file: path.join(settings.buildDir, location.relativeDir, location.folderName + '.html') });
     }
@@ -2372,12 +2432,13 @@ function parseArticleSource(source, filePath, defaultCategory) {
   const text = normalizeNewlines(source.replace(/^﻿/, ''));
   const match = text.match(/^---\n(.*?)\n---(?:\n(.*))?$/s);
   if (match === null) {
-    return { article: null, draft: false, skipReason: 'no frontmatter (--- block at the top of the file)' };
+    return { article: null, draft: false, skipReason: 'no frontmatter (--- block at the top of the file)', marked: [] };
   }
 
   const fields = parseFrontmatter(match[1]);
-  if (fieldOrEmpty(fields, 'draft') === 'true') {
-    return { article: null, draft: true, skipReason: 'draft' };
+  const marked = markedStates(fields);
+  if (isDraft(marked)) {
+    return draftResult(marked);
   }
 
   let category = fieldOrEmpty(fields, 'category');
@@ -2392,7 +2453,7 @@ function parseArticleSource(source, filePath, defaultCategory) {
     missing.push('title');
   }
   if (missing.length > 0) {
-    return { article: null, draft: false, skipReason: 'missing ' + missing.join(' and ') + ' in frontmatter' };
+    return { article: null, draft: false, skipReason: 'missing ' + missing.join(' and ') + ' in frontmatter', marked: marked };
   }
 
   let body = '';
@@ -2415,9 +2476,11 @@ function parseArticleSource(source, filePath, defaultCategory) {
       updated: parseUpdated(fieldOrEmpty(fields, 'updated'), filePath),
       body: body,
       filePath: filePath,
+      preview: marked[0] === 'preview',
     },
     draft: false,
     skipReason: '',
+    marked: marked,
   };
 }
 
@@ -2496,6 +2559,32 @@ function compareArticles(first, second) {
 }
 
 /**
+ * Note what the collection must report about a parsed file: a file that sets
+ * more than one publication state, a draft, a file without a state, and a file
+ * that cannot be published. An article to build is added by the caller.
+ *
+ * @param {(ArticleCollection|MultilingualCollection)} collection - The collection, which gets the file.
+ * @param {string} file - The Markdown file.
+ * @param {ParseResult} result - The parsed file.
+ * @returns {void}
+ */
+function noteParseResult(collection, file, result) {
+  if (result.marked.length > 1) {
+    collection.conflicts.push({ file: file, marked: result.marked });
+  }
+  if (result.article !== null) {
+    return;
+  }
+  if (!result.draft) {
+    collection.skipped.push({ file: file, reason: result.skipReason });
+  } else if (result.marked.length === 0) {
+    collection.unmarked.push(file);
+  } else {
+    collection.drafts.push(file);
+  }
+}
+
+/**
  * Find all Markdown files below a directory, in a stable order, and parse them.
  *
  * @param {string} contentDir - Content directory.
@@ -2503,7 +2592,7 @@ function compareArticles(first, second) {
  * @throws {Error} When dated content does not fit its structure, a date is not real, or `updated:` is not a date.
  */
 function collectArticles(contentDir) {
-  const collection = { articles: [], drafts: [], skipped: [], pages: readPageFolders(contentDir) };
+  const collection = { articles: [], drafts: [], unmarked: [], conflicts: [], skipped: [], pages: readPageFolders(contentDir) };
   const sectionDirs = sectionFolders(collection.pages);
 
   /**
@@ -2520,13 +2609,10 @@ function collectArticles(contentDir) {
       } else if (name.endsWith('.md')) {
         const date = datedPathDate(contentDir, filePath);
         const result = readArticle(filePath, sectionCategory(contentDir, filePath, sectionDirs));
+        noteParseResult(collection, filePath, result);
         if (result.article !== null) {
           result.article.date = date;
           collection.articles.push(result.article);
-        } else if (result.draft) {
-          collection.drafts.push(filePath);
-        } else {
-          collection.skipped.push({ file: filePath, reason: result.skipReason });
         }
       }
     }
@@ -2539,7 +2625,7 @@ function collectArticles(contentDir) {
 
 /**
  * HTML for the table of contents: one section per category, in the order of
- * the (sorted) articles. Articles with `toc: false` are left out.
+ * the (sorted) articles. Articles with `toc: false` and previews are left out.
  *
  * @param {Array<Article>} articles - Sorted articles.
  * @param {string} contentDir - Content directory.
@@ -2548,7 +2634,7 @@ function collectArticles(contentDir) {
 function generateCategoriesHtml(articles, contentDir) {
   const byCategory = new Map();
   for (const article of articles) {
-    if (article.toc) {
+    if (article.toc && !article.preview) {
       if (!byCategory.has(article.category)) {
         byCategory.set(article.category, []);
       }
@@ -2832,7 +2918,7 @@ function renderIndex(articles, settings, templates) {
   let html = fill(templates.index, 'categories', generateCategoriesHtml(articles, settings.contentDir));
   html = fill(fill(html, 'logoHref', 'index.html'), 'lang', settings.defaultLang);
   for (const article of articles) {
-    if (article.category === 'Home') {
+    if (article.category === 'Home' && !article.preview) {
       const articleDir = path.join(settings.buildDir, articleOutput(article, settings.contentDir).articleRelativePath);
       html = fillHomeArticle(html, article, settings.buildDir, articleDir);
       break;
@@ -2913,8 +2999,25 @@ function renderArticle(article, settings, templates) {
     lang: lang,
     indexFile: path.join(settings.buildDir, 'index.html'),
   };
-  const html = fillArticleTemplate(templates.article, article, target, settings);
+  let html = fillArticleTemplate(templates.article, article, target, settings);
+  if (article.preview) {
+    html = previewPage(html);
+  }
   return { file: file, html: finishPage(fillSectionLists(fillDatedLists(html, file, lang, settings), file, settings), file, settings, templates.footer) };
+}
+
+/**
+ * Mark a page as a preview: the line that keeps it out of search engines goes
+ * right after the start tag of its head, or at the top of a page without head.
+ *
+ * @param {string} html - The page.
+ * @returns {string} The page with the line.
+ */
+function previewPage(html) {
+  if (HEAD_START.test(html)) {
+    return insertAfterHeadStart(html, PREVIEW_ROBOTS);
+  }
+  return PREVIEW_ROBOTS + '\n' + html;
 }
 
 /**
@@ -3067,7 +3170,7 @@ function renderTemplatePage(page, articles, settings, templates) {
 }
 
 /**
- * Print drafts and skipped files.
+ * Print drafts, files without a publication state, files with more than one, and skipped files.
  *
  * @param {(ArticleCollection|MultilingualCollection)} collection - Result of collectArticles or collectMultilingual.
  * @param {Settings} settings - Build settings.
@@ -3079,6 +3182,21 @@ function reportCollection(collection, settings) {
     for (const file of collection.drafts) {
       settings.logger.log('  - ' + path.relative(settings.contentDir, file));
     }
+  }
+  if (collection.unmarked.length > 0) {
+    settings.logger.warn(
+      'WARNING: Skipped ' + String(collection.unmarked.length) + ' file(s) without draft: true, preview: true or publish: true, ' +
+        'which are drafts:'
+    );
+    for (const file of collection.unmarked) {
+      settings.logger.warn('  - ' + path.relative(settings.contentDir, file));
+    }
+  }
+  for (const conflict of collection.conflicts) {
+    settings.logger.warn(
+      'WARNING: ' + path.relative(settings.contentDir, conflict.file) + ' sets ' + conflict.marked.join(': true and ') +
+        ': true; the least public counts: ' + conflict.marked[0] + '.'
+    );
   }
   if (collection.skipped.length > 0) {
     settings.logger.warn('WARNING: Skipped ' + String(collection.skipped.length) + ' file(s):');
@@ -3142,6 +3260,24 @@ function reportBuild(stats, pages, templatePages, settings) {
 }
 
 /**
+ * Print the address of every preview page, one per line, at the end of the
+ * build, so that the author finds the pages that nothing links to.
+ *
+ * @param {Array<string>} previews - The addresses of the preview pages.
+ * @param {Logger} logger - Where the lines go.
+ * @returns {void}
+ */
+function reportPreviews(previews, logger) {
+  if (previews.length === 0) {
+    return;
+  }
+  logger.log(String(previews.length) + ' preview page(s), listed nowhere and not indexed:');
+  for (const address of previews) {
+    logger.log(address);
+  }
+}
+
+/**
  * Build the site. When generator.yaml in the root directory says
  * `encrypted: true`, the built site is then encrypted for its recipients.
  *
@@ -3160,6 +3296,9 @@ function generateSite(options) {
   const result = buildSite(settings);
   if (result !== null && encryption !== null) {
     encryptBuild(settings, encryption);
+  }
+  if (result !== null) {
+    reportPreviews(result.previews, settings.logger);
   }
   return result;
 }
@@ -3202,10 +3341,14 @@ function buildSite(settings) {
     fs.writeFileSync(rendered.file, rendered.html);
   }
 
+  const previews = [];
   for (const article of collection.articles) {
     const page = renderArticle(article, settings, templates);
     fs.mkdirSync(path.dirname(page.file), { recursive: true });
     fs.writeFileSync(page.file, page.html);
+    if (article.preview) {
+      previews.push(absoluteUrl(settings.siteUrl, path.relative(settings.buildDir, page.file)));
+    }
 
     const location = articleOutput(article, settings.contentDir);
     for (const name of ARTICLE_ASSET_DIRECTORIES) {
@@ -3217,7 +3360,7 @@ function buildSite(settings) {
   }
 
   reportBuild(stats, collection.articles.length, templates.pages.length, settings);
-  return { articles: collection.articles, outputDir: settings.buildDir };
+  return { articles: collection.articles, outputDir: settings.buildDir, previews: previews };
 }
 
 // ---------------------------------------------------------------------------
@@ -3251,7 +3394,9 @@ function buildSite(settings) {
 /**
  * @typedef {Object} MultilingualCollection
  * @property {Array<Section>} sections - Sections, sorted.
- * @property {Array<string>} drafts - Files marked as drafts.
+ * @property {Array<string>} drafts - Files marked `draft: true`.
+ * @property {Array<string>} unmarked - Files with none of `draft: true`, `preview: true` and `publish: true`, which are drafts.
+ * @property {Array<{file: string, marked: Array<string>}>} conflicts - Files that set more than one state to `true`.
  * @property {Array<{file: string, reason: string}>} skipped - Files that cannot be published.
  */
 
@@ -3265,7 +3410,10 @@ function buildSite(settings) {
 /**
  * @typedef {Object} MultilingualPlan
  * @property {Array<SitePage>} pages - Article pages to write.
- * @property {Map<string, Map<string, string>>} files - Page file per article id and language code.
+ * @property {Map<string, Map<string, string>>} files - Page file per article id and language code: the published pages, which
+ *   the lists, the links, the language switches and the alternate links name.
+ * @property {Map<string, Map<string, string>>} built - Page file per article id and language code: the published pages and the
+ *   previews, which the language switch of a preview names.
  * @property {Map<string, {article: Article, group: ArticleGroup}>} homes - Home article per language code, with its group.
  * @property {Array<{file: string, reason: string}>} skipped - Translations that cannot be published.
  */
@@ -3329,14 +3477,15 @@ function parseTranslationSource(source, filePath, lang) {
   const text = normalizeNewlines(source.replace(/^﻿/, ''));
   const match = text.match(/^---\n(.*?)\n---(?:\n(.*))?$/s);
   if (match === null) {
-    return { article: null, draft: false, skipReason: 'no frontmatter (--- block at the top of the file)' };
+    return { article: null, draft: false, skipReason: 'no frontmatter (--- block at the top of the file)', marked: [] };
   }
   const fields = parseFrontmatter(match[1]);
-  if (fieldOrEmpty(fields, 'draft') === 'true') {
-    return { article: null, draft: true, skipReason: 'draft' };
+  const marked = markedStates(fields);
+  if (isDraft(marked)) {
+    return draftResult(marked);
   }
   if (fieldOrEmpty(fields, 'title') === '') {
-    return { article: null, draft: false, skipReason: 'missing title in frontmatter' };
+    return { article: null, draft: false, skipReason: 'missing title in frontmatter', marked: marked };
   }
   let body = '';
   if (match[2] !== undefined) {
@@ -3358,9 +3507,11 @@ function parseTranslationSource(source, filePath, lang) {
       updated: parseUpdated(fieldOrEmpty(fields, 'updated'), filePath),
       body: body,
       filePath: filePath,
+      preview: marked[0] === 'preview',
     },
     draft: false,
     skipReason: '',
+    marked: marked,
   };
 }
 
@@ -3487,14 +3638,11 @@ function readArticleFolder(collection, codes, section, folder) {
       continue;
     }
     const result = parseTranslationSource(fs.readFileSync(file, 'utf8'), file, language.lang);
+    noteParseResult(collection, file, result);
     if (result.article !== null) {
       result.article.slug = language.slug;
       result.article.date = group.date;
       group.translations.set(language.lang, result.article);
-    } else if (result.draft) {
-      collection.drafts.push(file);
-    } else {
-      collection.skipped.push({ file: file, reason: result.skipReason });
     }
   }
   if (group.translations.size > 0) {
@@ -3514,7 +3662,7 @@ function readArticleFolder(collection, codes, section, folder) {
  * @throws {Error} When dated content does not fit its structure, a date is not real, or `updated:` is not a date.
  */
 function collectMultilingual(contentDir, codes) {
-  const collection = { sections: [], drafts: [], skipped: [] };
+  const collection = { sections: [], drafts: [], unmarked: [], conflicts: [], skipped: [] };
 
   for (const sectionFolder of fs.readdirSync(contentDir).sort()) {
     const sectionDir = path.join(contentDir, sectionFolder);
@@ -3588,13 +3736,21 @@ function languageDir(settings, code) {
  * @returns {MultilingualPlan} Pages, page files per article and language, home articles and skipped translations.
  */
 function planMultilingual(collection, settings) {
-  const plan = { pages: [], files: new Map(), homes: new Map(), skipped: [] };
+  const plan = { pages: [], files: new Map(), built: new Map(), homes: new Map(), skipped: [] };
   for (const section of collection.sections) {
     for (const group of section.groups) {
       const files = new Map();
+      const built = new Map();
       for (const entry of group.translations) {
         const lang = entry[0];
         const article = entry[1];
+        if (article.home && article.preview) {
+          plan.skipped.push({
+            file: article.filePath,
+            reason: 'a home article has no page of its own, and preview: true keeps it off the home page',
+          });
+          continue;
+        }
         if (article.home) {
           if (!plan.homes.has(lang)) {
             plan.homes.set(lang, { article: article, group: group });
@@ -3609,10 +3765,14 @@ function planMultilingual(collection, settings) {
           continue;
         }
         const file = path.join(languageDir(settings, lang), section.names.get(lang).slug, dateFolders(group.date), article.slug + '.html');
-        files.set(lang, file);
+        built.set(lang, file);
+        if (!article.preview) {
+          files.set(lang, file);
+        }
         plan.pages.push({ group: group, article: article, file: file });
       }
       plan.files.set(group.id, files);
+      plan.built.set(group.id, built);
     }
   }
   return plan;
@@ -4022,6 +4182,7 @@ function generateMultilingualSite(settings) {
   }
 
   const published = [];
+  const previews = [];
   for (const page of plan.pages) {
     const target = {
       file: page.file,
@@ -4030,8 +4191,13 @@ function generateMultilingualSite(settings) {
       lang: page.article.lang,
       indexFile: indexFiles.get(page.article.lang),
     };
-    const html = fillArticleTemplate(templates.article, page.article, target, settings);
-    const translations = plan.files.get(page.group.id);
+    let html = fillArticleTemplate(templates.article, page.article, target, settings);
+    let translations = plan.files.get(page.group.id);
+    if (page.article.preview) {
+      html = previewPage(html);
+      translations = plan.built.get(page.group.id);
+      previews.push(absoluteUrl(settings.siteUrl, path.relative(settings.buildDir, page.file)));
+    }
     fs.mkdirSync(path.dirname(page.file), { recursive: true });
     fs.writeFileSync(page.file, finishMultilingualPage(html, { file: page.file, lang: page.article.lang, translations: translations, isHome: false }, context));
     published.push(page.article);
@@ -4050,7 +4216,7 @@ function generateMultilingualSite(settings) {
   fs.writeFileSync(path.join(settings.buildDir, '404.html'), notFoundPage(settings.languages, texts));
 
   reportBuild(stats, published.length, templates.pages.length * settings.languages.length, settings);
-  return { articles: published, outputDir: settings.buildDir };
+  return { articles: published, outputDir: settings.buildDir, previews: previews };
 }
 
 // ---------------------------------------------------------------------------
@@ -5214,6 +5380,13 @@ if (require.main === module) {
 }
 
 module.exports = {
+  PUBLICATION_STATES: PUBLICATION_STATES,
+  PREVIEW_ROBOTS: PREVIEW_ROBOTS,
+  draftResult: draftResult,
+  markedStates: markedStates,
+  noteParseResult: noteParseResult,
+  previewPage: previewPage,
+  reportPreviews: reportPreviews,
   LOADER_FUNCTIONS: LOADER_FUNCTIONS,
   MIN_IMAGE_HEIGHT: MIN_IMAGE_HEIGHT,
   MIN_IMAGE_WIDTH: MIN_IMAGE_WIDTH,
@@ -5300,6 +5473,7 @@ module.exports = {
   insertAfterHeadStart: insertAfterHeadStart,
   insertBeforeBodyEnd: insertBeforeBodyEnd,
   isCalendarDate: isCalendarDate,
+  isDraft: isDraft,
   isExternalUrl: isExternalUrl,
   isJpegMetadataSegment: isJpegMetadataSegment,
   isLeapYear: isLeapYear,
