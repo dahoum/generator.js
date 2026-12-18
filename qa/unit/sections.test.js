@@ -56,14 +56,14 @@ const FILES = {
   'templates/footer.html': '<footer>Imprint {{root}}</footer>',
   'templates/capabilities.html': CAPABILITIES,
   'content/capabilities/portal/flowchart-animation/README.md':
-    '---\ntitle: Flowchart Animation\norder: 2\n---\nAnimated.\n\n![The chart](images/chart.png)\n\n[The paper](pdfs/paper.pdf)',
+    '---\npublish: true\ntitle: Flowchart Animation\norder: 2\n---\nAnimated.\n\n![The chart](images/chart.png)\n\n[The paper](pdfs/paper.pdf)',
   'content/capabilities/portal/flowchart-animation/images/chart.png': fixtures.metadataPng(),
   'content/capabilities/portal/flowchart-animation/pdfs/paper.pdf': '%PDF-1.4 paper',
-  'content/capabilities/portal/login/README.md': '---\ntitle: Login\norder: 1\n---\nLogin.',
-  'content/capabilities/portal/hidden/README.md': '---\ntitle: Hidden\ntoc: false\n---\nHidden.',
+  'content/capabilities/portal/login/README.md': '---\npublish: true\ntitle: Login\norder: 1\n---\nLogin.',
+  'content/capabilities/portal/hidden/README.md': '---\npublish: true\ntitle: Hidden\ntoc: false\n---\nHidden.',
   'content/capabilities/portal/later/README.md': '---\ntitle: Later\ndraft: true\n---\nNot yet.',
-  'content/capabilities/batteries/storage/README.md': '---\ntitle: Storage\n---\nStorage.',
-  'content/capabilities/batteries/special/README.md': '---\ncategory: Special Case\ntitle: Special\n---\nSpecial.',
+  'content/capabilities/batteries/storage/README.md': '---\npublish: true\ntitle: Storage\n---\nStorage.',
+  'content/capabilities/batteries/special/README.md': '---\npublish: true\ncategory: Special Case\ntitle: Special\n---\nSpecial.',
 };
 
 /**
@@ -352,7 +352,7 @@ test('the sections of a list are in the order of the placeholder', orderOfSectio
 function headingOfASection() {
   const root = makeSite({
     'templates/capabilities.html': '{{sections:capabilities/controller-logs}}',
-    'content/capabilities/controller-logs/a/README.md': '---\ntitle: A\n---\nA.',
+    'content/capabilities/controller-logs/a/README.md': '---\npublish: true\ntitle: A\n---\nA.',
   });
   fs.rmSync(path.join(root, 'content', 'capabilities', 'portal'), { recursive: true });
   fs.rmSync(path.join(root, 'content', 'capabilities', 'batteries'), { recursive: true });
@@ -387,8 +387,8 @@ test('a section without a published article has its heading and no article', emp
  */
 function oneLevelBesideTwoLevel() {
   const root = makeSite({
-    'content/other/plain/README.md': '---\ntitle: Plain\n---\nPlain.',
-    'content/updates/2026/12/06/weekly/README.md': '---\ntitle: Weekly\n---\nWeekly.',
+    'content/other/plain/README.md': '---\npublish: true\ntitle: Plain\n---\nPlain.',
+    'content/updates/2026/12/06/weekly/README.md': '---\npublish: true\ntitle: Weekly\n---\nWeekly.',
   });
   build(root);
   assert.ok(built(root, 'other/plain.html').includes('<h1>Plain</h1>'));
@@ -425,7 +425,7 @@ test('the section folder of a file is the folder below the page folder, when it 
 function yearsBesideSections() {
   const root = makeSite({
     'templates/index.html': '{{sections:capabilities/portal,batteries}}{{categories}}',
-    'content/capabilities/2026/12/06/news/README.md': '---\ntitle: News\n---\nNews.',
+    'content/capabilities/2026/12/06/news/README.md': '---\npublish: true\ntitle: News\n---\nNews.',
   });
   build(root);
   assert.ok(built(root, 'capabilities/2026/12/06/news.html').includes('<h1>News</h1>'));
@@ -440,7 +440,7 @@ test('a year may stand beside the sections of a page', yearsBesideSections);
  */
 function placeholderInAnArticle() {
   const root = makeSite({
-    'content/capabilities/portal/login/README.md': '---\ntitle: Login\n---\nWrite {{sections:capabilities/ghost}} and {{sections:capabilities/portal}}.',
+    'content/capabilities/portal/login/README.md': '---\npublish: true\ntitle: Login\n---\nWrite {{sections:capabilities/ghost}} and {{sections:capabilities/portal}}.',
   });
   const done = build(root);
   assert.ok(built(root, 'capabilities/portal/login.html').includes('{{sections:capabilities/ghost}}'));
@@ -515,7 +515,7 @@ test('a section that a template names and that has no folder stops the build bef
 function anArticleIsNoSection() {
   const root = makeSite({
     'templates/capabilities.html': '{{sections:capabilities/portal,batteries,login}}',
-    'content/capabilities/login/README.md': '---\ntitle: Login\n---\nLogin.',
+    'content/capabilities/login/README.md': '---\npublish: true\ntitle: Login\n---\nLogin.',
   });
   fs.rmSync(path.join(root, 'content', 'capabilities', 'batteries', 'storage'), { recursive: true });
   assertStops(root, ['names the section login', 'content/capabilities/login/ is not a section folder']);
@@ -541,7 +541,7 @@ test('a list that is not written properly stops the build before the build direc
  */
 function mixedPage() {
   const root = makeSite({
-    'content/capabilities/overview/README.md': '---\ntitle: Overview\n---\nOverview.',
+    'content/capabilities/overview/README.md': '---\npublish: true\ntitle: Overview\n---\nOverview.',
     'templates/capabilities.html': '{{sections:capabilities/portal,batteries}}',
   });
   assertStops(root, [
@@ -558,8 +558,8 @@ test('a page that holds article folders and section folders stops the build befo
  */
 function pagesOfOneKind() {
   const root = makeSite({
-    'content/overview/intro/README.md': '---\ntitle: Intro\n---\nIntro.',
-    'content/overview/2026/12/06/news/README.md': '---\ntitle: News\n---\nNews.',
+    'content/overview/intro/README.md': '---\npublish: true\ntitle: Intro\n---\nIntro.',
+    'content/overview/2026/12/06/news/README.md': '---\npublish: true\ntitle: News\n---\nNews.',
     'templates/capabilities.html': '{{sections:capabilities/portal,batteries}}',
   });
   build(root);
@@ -643,10 +643,10 @@ function makeBilingualSite(extra) {
     'templates/style.css': 'body{}',
     'templates/index.html': '<html lang="{{lang}}"><body>{{categories}}</body></html>',
     'templates/article.html': '<html lang="{{lang}}"><body>{{title}}{{content}}</body></html>',
-    'content/energy/de-energie.md': '---\ntitle: Energie\n---\n',
-    'content/energy/en-energy.md': '---\ntitle: Energy\n---\n',
-    'content/energy/grid/de-netz.md': '---\ntitle: Netz\n---\nNetz.',
-    'content/energy/grid/en-grid.md': '---\ntitle: Grid\n---\nGrid.',
+    'content/energy/de-energie.md': '---\npublish: true\ntitle: Energie\n---\n',
+    'content/energy/en-energy.md': '---\npublish: true\ntitle: Energy\n---\n',
+    'content/energy/grid/de-netz.md': '---\npublish: true\ntitle: Netz\n---\nNetz.',
+    'content/energy/grid/en-grid.md': '---\npublish: true\ntitle: Grid\n---\nGrid.',
   });
   if (extra !== undefined) {
     fixtures.writeFiles(root, extra);
@@ -660,7 +660,7 @@ function makeBilingualSite(extra) {
  * @returns {void}
  */
 function multilingualRefusal() {
-  const root = makeBilingualSite({ 'content/energy/storage/cell/de-zelle.md': '---\ntitle: Zelle\n---\nZelle.' });
+  const root = makeBilingualSite({ 'content/energy/storage/cell/de-zelle.md': '---\npublish: true\ntitle: Zelle\n---\nZelle.' });
   assertStops(root, [
     'Two-level sections are not available in a multilingual site: content/energy/storage/ is a section folder.',
   ], { languages: LANGUAGES });

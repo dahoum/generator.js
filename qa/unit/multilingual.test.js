@@ -62,21 +62,21 @@ function makeBilingualSite() {
     'templates/footer.html': '<footer>{{text.imprint}} <a href="{{link:legal/privacy}}">{{text.privacy}}</a></footer>',
     'templates/texts/de.json': JSON.stringify({ hero: 'Willkommen', imprint: 'Impressum', privacy: 'Datenschutz', notFound: 'Seite nicht gefunden', languageName: 'Deutsch' }),
     'templates/texts/en.json': JSON.stringify({ hero: 'Welcome', imprint: 'Imprint', privacy: 'Privacy', notFound: 'Page not found', languageName: 'English' }),
-    'content/energy/de-energie.md': '---\ntitle: Energie\n---\n',
-    'content/energy/en-energy.md': '---\ntitle: Energy\norder: 2\n---\nArticles about *energy*\n  in industry.\n\n  \n\nSee [the grid](energy/the-grid.html).\n',
-    'content/energy/grid/de-das-netz.md': '---\ntitle: Das Netz\nimage: images/p.jpg\n---\nSiehe [PDF](pdfs/a.pdf).',
-    'content/energy/grid/en-the-grid.md': '---\ntitle: The Grid\nimage: images/p.jpg\n---\nSee [PDF](pdfs/a.pdf).',
+    'content/energy/de-energie.md': '---\npublish: true\ntitle: Energie\n---\n',
+    'content/energy/en-energy.md': '---\npublish: true\ntitle: Energy\norder: 2\n---\nArticles about *energy*\n  in industry.\n\n  \n\nSee [the grid](energy/the-grid.html).\n',
+    'content/energy/grid/de-das-netz.md': '---\npublish: true\ntitle: Das Netz\nimage: images/p.jpg\n---\nSiehe [PDF](pdfs/a.pdf).',
+    'content/energy/grid/en-the-grid.md': '---\npublish: true\ntitle: The Grid\nimage: images/p.jpg\n---\nSee [PDF](pdfs/a.pdf).',
     'content/energy/grid/images/p.jpg': fixtures.cameraJpeg(1),
     'content/energy/grid/pdfs/a.pdf': 'pdf',
     'content/energy/grid/notes.md': 'not published',
-    'content/energy/only-english/en-solo.md': '---\ntitle: Solo\n---\nOnly in English.',
+    'content/energy/only-english/en-solo.md': '---\npublish: true\ntitle: Solo\n---\nOnly in English.',
     'content/energy/draft/de-entwurf.md': '---\ntitle: Entwurf\ndraft: true\n---\n',
-    'content/legal/de-recht.md': '---\ntitle: Recht\norder: 1\n---\n',
-    'content/legal/en-legal.md': '---\ntitle: Legal\n---',
-    'content/legal/privacy/de-datenschutz.md': '---\ntitle: Datenschutz\ntoc: false\n---\nDE',
-    'content/legal/privacy/en-privacy.md': '---\ntitle: Privacy\ntoc: false\n---\nEN',
-    'content/home/start/de-start.md': '---\ntitle: Start\nhome: true\nimage: images/h.jpg\n---\nHallo.',
-    'content/home/start/en-start.md': '---\ntitle: Home\nhome: true\n---\nHello.',
+    'content/legal/de-recht.md': '---\npublish: true\ntitle: Recht\norder: 1\n---\n',
+    'content/legal/en-legal.md': '---\npublish: true\ntitle: Legal\n---',
+    'content/legal/privacy/de-datenschutz.md': '---\npublish: true\ntitle: Datenschutz\ntoc: false\n---\nDE',
+    'content/legal/privacy/en-privacy.md': '---\npublish: true\ntitle: Privacy\ntoc: false\n---\nEN',
+    'content/home/start/de-start.md': '---\npublish: true\ntitle: Start\nhome: true\nimage: images/h.jpg\n---\nHallo.',
+    'content/home/start/en-start.md': '---\npublish: true\ntitle: Home\nhome: true\n---\nHello.',
     'content/home/start/images/h.jpg': fixtures.cameraJpeg(1),
     'content/README.md': 'ignored, not in a section folder',
   });
@@ -217,7 +217,7 @@ test('parseLanguageFileName reads <lang>-<slug>.md', languageFileNames);
  */
 function translationSources() {
   const full = generator.parseTranslationSource(
-    '﻿---\r\ntitle: T\r\nauthors: A\r\nimage: i.jpg\r\ncard: c.png\r\ncaption: E\r\norder: 2\r\ntoc: false\r\nhome: true\r\n---\r\n  Body  ',
+    '﻿---\r\npublish: true\r\ntitle: T\r\nauthors: A\r\nimage: i.jpg\r\ncard: c.png\r\ncaption: E\r\norder: 2\r\ntoc: false\r\nhome: true\r\n---\r\n  Body  ',
     '/c/x.md',
     'de'
   );
@@ -237,27 +237,32 @@ function translationSources() {
       updated: '',
       body: 'Body',
       filePath: '/c/x.md',
+      preview: false,
     },
     draft: false,
     skipReason: '',
+    marked: ['publish'],
   });
-  const minimal = generator.parseTranslationSource('---\ntitle: T\nhome: yes\ntoc: no\n---', 'f.md', 'en').article;
+  const minimal = generator.parseTranslationSource('---\npublish: true\ntitle: T\nhome: yes\ntoc: no\n---', 'f.md', 'en').article;
   assert.deepStrictEqual([minimal.authors, minimal.image, minimal.card, minimal.caption, minimal.order, minimal.toc, minimal.home, minimal.body], ['', '', '', '', null, true, false, '']);
   assert.deepStrictEqual(generator.parseTranslationSource('plain', 'f.md', 'de'), {
     article: null,
     draft: false,
     skipReason: 'no frontmatter (--- block at the top of the file)',
+    marked: [],
   });
   assert.deepStrictEqual(generator.parseTranslationSource('---\ntitle: T\ndraft: true\n---\n', 'f.md', 'de'), {
     article: null,
     draft: true,
     skipReason: 'draft',
+    marked: ['draft'],
   });
-  assert.strictEqual(generator.parseTranslationSource('---\ntitle: T\ndraft: no\n---\n', 'f.md', 'de').draft, false);
-  assert.deepStrictEqual(generator.parseTranslationSource('---\nauthors: A\n---\n', 'f.md', 'de'), {
+  assert.strictEqual(generator.parseTranslationSource('---\ntitle: T\ndraft: no\npublish: true\n---\n', 'f.md', 'de').draft, false);
+  assert.deepStrictEqual(generator.parseTranslationSource('---\npublish: true\nauthors: A\n---\n', 'f.md', 'de'), {
     article: null,
     draft: false,
     skipReason: 'missing title in frontmatter',
+    marked: ['publish'],
   });
 }
 test('parseTranslationSource reads a translation file', translationSources);
@@ -302,8 +307,8 @@ function collecting() {
   const root = makeBilingualSite();
   fixtures.writeFiles(root, {
     'content/legal/notes.md': 'no language',
-    'content/legal/fr-droit.md': '---\ntitle: Droit\n---\n',
-    'content/legal/de-ohne.md': '---\norder: 1\n---\n',
+    'content/legal/fr-droit.md': '---\npublish: true\ntitle: Droit\n---\n',
+    'content/legal/de-ohne.md': '---\npublish: true\norder: 1\n---\n',
     'content/legal/readme.txt': 'not markdown',
     'content/legal/empty/en-broken.md': 'no frontmatter',
   });
@@ -350,12 +355,12 @@ test('collectMultilingual reads sections, translations, drafts and problems', co
  * @returns {void}
  */
 function sectionIntroduction() {
-  assert.strictEqual(generator.sectionText('---\ntitle: A\n---\n'), '');
-  assert.strictEqual(generator.sectionText('---\ntitle: A\n---'), '');
+  assert.strictEqual(generator.sectionText('---\npublish: true\ntitle: A\n---\n'), '');
+  assert.strictEqual(generator.sectionText('---\npublish: true\ntitle: A\n---'), '');
   assert.strictEqual(generator.sectionText('title: A\nText'), '');
-  assert.strictEqual(generator.sectionText('---\ntitle: A\n---\n\n  \n'), '');
+  assert.strictEqual(generator.sectionText('---\npublish: true\ntitle: A\n---\n\n  \n'), '');
   assert.strictEqual(
-    generator.sectionText('---\ntitle: A\norder: 1\n---\n\nOne\ntwo.\n---\nThree [x](y.html).\n\nFour.'),
+    generator.sectionText('---\npublish: true\ntitle: A\norder: 1\n---\n\nOne\ntwo.\n---\nThree [x](y.html).\n\nFour.'),
     '<p class="section-text">One two. --- Three <a href="y.html">x</a>.</p>\n<p class="section-text">Four.</p>'
   );
 }
@@ -392,9 +397,9 @@ test('languageDir maps languages to build folders', languageFolders);
 function planning() {
   const root = makeBilingualSite();
   fixtures.writeFiles(root, {
-    'content/home/zweite/de-zweite.md': '---\ntitle: Zweite\nhome: true\n---\n',
+    'content/home/zweite/de-zweite.md': '---\npublish: true\ntitle: Zweite\nhome: true\n---\n',
     'content/legal/imprint/fr-x.md': 'ignored',
-    'content/other/page/de-seite.md': '---\ntitle: Seite\n---\n',
+    'content/other/page/de-seite.md': '---\npublish: true\ntitle: Seite\n---\n',
   });
   const settings = settingsFor(root);
   const plan = generator.planMultilingual(generator.collectMultilingual(settings.contentDir, ['de', 'en']), settings);
@@ -716,9 +721,9 @@ function edgeCases() {
     'templates/style.css': '',
     'templates/index.html': '{{homeTitle}}|{{categories}}',
     'templates/article.html': '{{content}}',
-    'content/sec/de-sek.md': '---\ntitle: Sek\n---\n',
-    'content/sec/page/en-page.md': '---\ntitle: Page\n---\nX',
-    'content/sec/page/de-seite.md': '---\ntitle: Seite\n---\nY',
+    'content/sec/de-sek.md': '---\npublish: true\ntitle: Sek\n---\n',
+    'content/sec/page/en-page.md': '---\npublish: true\ntitle: Page\n---\nX',
+    'content/sec/page/de-seite.md': '---\npublish: true\ntitle: Seite\n---\nY',
   });
   const logger = fixtures.recordingLogger();
   const result = generator.generateSite({ rootDir: root, logger: logger, languages: LANGUAGES });
@@ -737,7 +742,7 @@ function edgeCases() {
     'templates/style.css': '',
     'templates/index.html': '{{homeTitle}}',
     'templates/article.html': '',
-    'content/home/start/de-start.md': '---\ntitle: Start\nhome: true\n---\n',
+    'content/home/start/de-start.md': '---\npublish: true\ntitle: Start\nhome: true\n---\n',
   });
   const homeResult = generator.generateSite({ rootDir: homeOnly, logger: fixtures.recordingLogger(), languages: LANGUAGES });
   assert.deepStrictEqual(homeResult.articles, []);

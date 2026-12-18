@@ -568,6 +568,8 @@ function reportingCollection() {
     {
       articles: [],
       drafts: [path.join('/site', 'content', 'a', 'd.md'), path.join('/site', 'content', 'b', 'e.md')],
+      unmarked: [],
+      conflicts: [],
       skipped: [{ file: path.join('/site', 'content', 'c', 'x.md'), reason: 'why' }],
     },
     settings
@@ -575,7 +577,7 @@ function reportingCollection() {
   assert.deepStrictEqual(settings.logger.logs, ['Skipped 2 draft(s):', '  - ' + path.join('a', 'd.md'), '  - ' + path.join('b', 'e.md')]);
   assert.deepStrictEqual(settings.logger.warnings, ['WARNING: Skipped 1 file(s):', '  - ' + path.join('c', 'x.md') + ': why']);
   const quiet = settingsFor('/site', {});
-  generator.reportCollection({ articles: [], drafts: [], skipped: [] }, quiet);
+  generator.reportCollection({ articles: [], drafts: [], unmarked: [], conflicts: [], skipped: [] }, quiet);
   assert.deepStrictEqual(quiet.logger.logs, []);
   assert.deepStrictEqual(quiet.logger.warnings, []);
 }
