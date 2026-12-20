@@ -27,6 +27,7 @@ function article(changes) {
       image: '',
       card: '',
       caption: '',
+      copyright: '',
       lang: '',
       order: null,
       toc: true,
@@ -87,7 +88,7 @@ test('parseOrder accepts finite numbers', orderValues);
  */
 function completeArticle() {
   const source =
-    '﻿---\r\npublish: true\r\ncategory: Cat\r\ntitle: T\r\nauthors: A\r\nimage: images/a.jpg\r\ncard: images/c.png\r\ncaption: E\r\nlang: de\r\norder: 3\r\ntoc: false\r\n---\r\n\r\n  Body\r\nline  \r\n';
+    '﻿---\r\npublish: true\r\ncategory: Cat\r\ntitle: T\r\nauthors: A\r\nimage: images/a.jpg\r\ncard: images/c.png\r\ncaption: E\r\nc: © Jane Doe\r\nlang: de\r\norder: 3\r\ntoc: false\r\n---\r\n\r\n  Body\r\nline  \r\n';
   assert.deepStrictEqual(generator.parseArticleSource(source, '/c/a.md', ''), {
     article: {
       category: 'Cat',
@@ -96,6 +97,7 @@ function completeArticle() {
       image: 'images/a.jpg',
       card: 'images/c.png',
       caption: 'E',
+      copyright: '© Jane Doe',
       lang: 'de',
       order: 3,
       toc: false,

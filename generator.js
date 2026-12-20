@@ -380,6 +380,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @property {string} image - Hero image path relative to the article folder, or an empty string.
  * @property {string} card - Image for link previews (`card:` in the frontmatter), relative to the article folder, or an empty string; without it the previews show `image`.
  * @property {string} caption - Caption, `alt` text and description, or an empty string.
+ * @property {string} copyright - The copyright note of the article (`c:` in the frontmatter), shown at the end of the article, or an empty string.
  * @property {string} lang - Language code, or an empty string for the default.
  * @property {(number|null)} order - Position in the table of contents, or null.
  * @property {boolean} toc - Whether the article is listed in the table of contents.
@@ -2469,6 +2470,7 @@ function parseArticleSource(source, filePath, defaultCategory) {
       image: fieldOrEmpty(fields, 'image'),
       card: fieldOrEmpty(fields, 'card'),
       caption: captionField(fields, filePath),
+      copyright: fieldOrEmpty(fields, 'c'),
       lang: fieldOrEmpty(fields, 'lang'),
       order: parseOrder(fieldOrEmpty(fields, 'order')),
       toc: fieldOrEmpty(fields, 'toc') !== 'false',
@@ -3068,7 +3070,27 @@ function fillArticleTemplate(template, article, target, settings) {
   html = fillDateFields(html, 'date', article.date, target.lang);
   html = fillDateFields(html, 'updated', article.updated, target.lang);
 
-  return fill(html, 'content', renderMarkdown(article.body, outputDir, target.articleDir));
+  return fill(html, 'content', withCopyrightNote(renderMarkdown(article.body, outputDir, target.articleDir), article.copyright));
+}
+
+/**
+ * Put the copyright note of an article (`c:` in the frontmatter) at the end of
+ * its content, as `<p class="article-copyright">`. The note is plain text:
+ * `&`, `<`, `>` and `"` are escaped. Without a note the content stays as it is.
+ *
+ * @param {string} content - The article body as HTML.
+ * @param {string} copyright - The copyright note, or an empty string for none.
+ * @returns {string} The content, with the note as its last element.
+ */
+function withCopyrightNote(content, copyright) {
+  if (copyright === '') {
+    return content;
+  }
+  const note = '<p class="article-copyright">' + escapeQuotes(escapeHtml(copyright)) + '</p>';
+  if (content === '') {
+    return note;
+  }
+  return content + '\n' + note;
 }
 
 /**
@@ -3499,6 +3521,7 @@ function parseTranslationSource(source, filePath, lang) {
       image: fieldOrEmpty(fields, 'image'),
       card: fieldOrEmpty(fields, 'card'),
       caption: captionField(fields, filePath),
+      copyright: fieldOrEmpty(fields, 'c'),
       lang: lang,
       order: parseOrder(fieldOrEmpty(fields, 'order')),
       toc: fieldOrEmpty(fields, 'toc') !== 'false',
@@ -5444,6 +5467,7 @@ module.exports = {
   fieldOrEmpty: fieldOrEmpty,
   fill: fill,
   fillArticleTemplate: fillArticleTemplate,
+  withCopyrightNote: withCopyrightNote,
   fillDateFields: fillDateFields,
   fillDatedLists: fillDatedLists,
   checkDatedLists: checkDatedLists,
