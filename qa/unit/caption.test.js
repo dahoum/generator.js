@@ -79,10 +79,10 @@ function makeBilingualSite(germanArticle) {
   const root = fixtures.makeSite();
   fs.rmSync(path.join(root, 'content'), { recursive: true });
   fixtures.writeFiles(root, {
-    'content/cat/de-kategorie.md': '---\ntitle: Kategorie\n---\n',
-    'content/cat/en-category.md': '---\ntitle: Category\n---\n',
+    'content/cat/de-kategorie.md': '---\npublish: true\ntitle: Kategorie\n---\n',
+    'content/cat/en-category.md': '---\npublish: true\ntitle: Category\n---\n',
     'content/cat/a/de-a.md': germanArticle,
-    'content/cat/a/en-a.md': '---\ntitle: A\ncaption: In English\n---\nBody',
+    'content/cat/a/en-a.md': '---\npublish: true\ntitle: A\ncaption: In English\n---\nBody',
   });
   return root;
 }
@@ -93,11 +93,11 @@ function makeBilingualSite(germanArticle) {
  * @returns {void}
  */
 function captionIsRead() {
-  const single = generator.parseArticleSource('---\ncategory: C\ntitle: T\ncaption: A "c"\n---\nx', 'f.md', '');
+  const single = generator.parseArticleSource('---\npublish: true\ncategory: C\ntitle: T\ncaption: A "c"\n---\nx', 'f.md', '');
   assert.strictEqual(single.article.caption, 'A "c"');
-  const translation = generator.parseTranslationSource('---\ntitle: T\ncaption: B\n---\nx', 'f.md', 'de');
+  const translation = generator.parseTranslationSource('---\npublish: true\ntitle: T\ncaption: B\n---\nx', 'f.md', 'de');
   assert.strictEqual(translation.article.caption, 'B');
-  assert.strictEqual(generator.parseTranslationSource('---\ntitle: T\n---\nx', 'f.md', 'de').article.caption, '');
+  assert.strictEqual(generator.parseTranslationSource('---\npublish: true\ntitle: T\n---\nx', 'f.md', 'de').article.caption, '');
 }
 test('caption: is read by both parsers, and is empty when absent', captionIsRead);
 
@@ -108,9 +108,9 @@ test('caption: is read by both parsers, and is empty when absent', captionIsRead
  */
 function explanationIsRefused() {
   const message = '/c/a.md: explanation: is no longer read. Write caption: instead, with the same text.';
-  assertFails(generator.parseArticleSource, ['---\ncategory: C\ntitle: T\nexplanation: E\n---\nx', '/c/a.md', ''], message);
-  assertFails(generator.parseTranslationSource, ['---\ntitle: T\nexplanation: E\n---\nx', '/c/a.md', 'de'], message);
-  assertFails(generator.parseTranslationSource, ['---\ntitle: T\ncaption: C\nexplanation:\n---\nx', '/c/a.md', 'de'], message);
+  assertFails(generator.parseArticleSource, ['---\npublish: true\ncategory: C\ntitle: T\nexplanation: E\n---\nx', '/c/a.md', ''], message);
+  assertFails(generator.parseTranslationSource, ['---\npublish: true\ntitle: T\nexplanation: E\n---\nx', '/c/a.md', 'de'], message);
+  assertFails(generator.parseTranslationSource, ['---\npublish: true\ntitle: T\ncaption: C\nexplanation:\n---\nx', '/c/a.md', 'de'], message);
 }
 test('explanation: stops the parsers and says to write caption:', explanationIsRefused);
 
@@ -124,6 +124,7 @@ function draftIsNotRead() {
     article: null,
     draft: true,
     skipReason: 'draft',
+    marked: ['draft'],
   });
   assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\nexplanation: E\ndraft: true\n---\n', 'f.md', '').draft, true);
 }
@@ -137,7 +138,7 @@ test('a draft with explanation: is skipped as a draft', draftIsNotRead);
 function singleLanguageBuildStops() {
   const root = fixtures.makeSite();
   const file = path.join(root, 'content', 'cat', 'b-second', 'b.md');
-  fixtures.writeFiles(root, { 'content/cat/b-second/b.md': '---\ncategory: Cat\ntitle: Second\nexplanation: Old\n---\nBody' });
+  fixtures.writeFiles(root, { 'content/cat/b-second/b.md': '---\npublish: true\ncategory: Cat\ntitle: Second\nexplanation: Old\n---\nBody' });
   assertFails(build, [root, null], file + ': explanation: is no longer read. Write caption: instead, with the same text.');
 }
 test('a single-language build stops on explanation: and names the file', singleLanguageBuildStops);
@@ -148,7 +149,7 @@ test('a single-language build stops on explanation: and names the file', singleL
  * @returns {void}
  */
 function multilingualBuildStops() {
-  const root = makeBilingualSite('---\ntitle: A\nexplanation: Alt\n---\nText');
+  const root = makeBilingualSite('---\npublish: true\ntitle: A\nexplanation: Alt\n---\nText');
   const file = path.join(root, 'content', 'cat', 'a', 'de-a.md');
   assertFails(build, [root, LANGUAGES], file + ': explanation: is no longer read. Write caption: instead, with the same text.');
 }
@@ -160,14 +161,14 @@ test('a multilingual build stops on explanation: and names the file', multilingu
  * @returns {void}
  */
 function multilingualCaption() {
-  const root = makeBilingualSite('---\ntitle: A\nimage: images/p.jpg\ncaption: Auf Deutsch\n---\nText');
+  const root = makeBilingualSite('---\npublish: true\ntitle: A\nimage: images/p.jpg\ncaption: Auf Deutsch\n---\nText');
   fixtures.writeFiles(root, { 'content/cat/a/images/p.jpg': fixtures.cameraJpeg(1) });
   build(root, LANGUAGES);
   const german = built(root, 'kategorie/a.html');
   assert.ok(german.includes('<p class="article-caption">Auf Deutsch</p>'), german);
   assert.ok(german.includes('<meta property="og:description" content="Auf Deutsch">'), german);
   assert.ok(built(root, 'english/category/a.html').includes('<meta name="twitter:description" content="In English">'));
-  const plain = makeBilingualSite('---\ntitle: A\n---\nText');
+  const plain = makeBilingualSite('---\npublish: true\ntitle: A\n---\nText');
   build(plain, LANGUAGES);
   const page = built(plain, 'kategorie/a.html');
   assert.ok(!page.includes('article-caption'), page);

@@ -41,6 +41,9 @@ Frontmatter:
 
 ```
 ---
+draft:  
+preview:  
+publish: true  
 category: Renewable Energy   # default: the section folder (see below)
 title: The Grid              # required
 authors: Jane Doe
@@ -50,10 +53,12 @@ caption: Caption of the image, its alt text and og:description
 lang: de                     # default: defaultLang
 order: 1                     # position in the table of contents (lowest first); otherwise sorted by folder name
 toc: false                   # hide from the table of contents
-draft: true                  # do not publish
 updated: 2026-12-08          # the day the article was last corrected, yyyy-mm-dd (see Dated content)
 ---
 ```
+
+The first three lines choose the publication state of the article (see [Draft, preview, publish](#draft-preview-publish)).
+Each of them ends in two spaces, so that GitHub shows the three lines one under the other.
 
 `caption:` is the caption of the image, below it in `<p class="article-caption">`, and also its `alt` text and the
 description of the page for link previews (`og:description`). The field was named `explanation:` before version
@@ -151,6 +156,62 @@ content/updates/2026/12/06/weekly-update/README.md   →   public/updates/2026/1
 An article with the category `Home`, from `category: Home` or from the folder `home`, fills `{{homeTitle}}`, `{{homeImage}}` and
 `{{homeParagraph1}}` … `{{homeParagraph4}}` in `index.html`.
 
+### Draft, preview, publish
+
+Every article carries its publication state in its frontmatter, in three lines, one under the other and in this order;
+only the chosen one says `true`, the other two stand empty:
+
+```
+draft:  
+preview:  
+publish: true  
+```
+
+Each line ends in two spaces, so that GitHub shows the three lines one under the other and not as one line; the
+generator reads a line with the two spaces, and an empty value is no state, as if the line were not there.
+
+- `draft: true`: the article is not built at all.
+- `preview: true`: the page is built at its normal address, and whoever knows the address can open it, but nothing
+  names it: not the table of contents (`{{categories}}`), not a list of sections (`{{sections:…}}`), not a list of
+  dated articles (`{{dated:…}}`), not the newest dated article (`{{latest:…}}`), not the home page, not a
+  `{{link:…}}` (it stays unfilled, and the build warns, as for a missing translation), not the language switch and not the alternate links of a published translation. The page carries
+  `<meta name="robots" content="noindex, nofollow">` right after `<head>`, so that search engines neither index it nor
+  follow its links. At the end of every build, the generator prints the address of every preview page, one per line:
+
+  ```
+  2 preview page(s), listed nowhere and not indexed:
+  https://example.com/renewable-energy/the-grid.html
+  https://example.com/english/renewable-energy/storage.html
+  ```
+
+- `publish: true`: the article is published with everything: the lists, the home page, the link previews and the
+  search engines.
+
+An article without any of the three is a draft, and is not built: an article is published only when it says so. The
+build warns about it and names the file. An article is published only when `publish: true` stands alone; when an
+article says `true` more than once, the least public state counts: `draft: true` wins over `preview: true`, which wins
+over `publish: true`. So an article with all three `true` is a draft, and one with `preview: true` and `publish: true`
+is a preview. The build warns about every such article and names the file. Only `true` sets a state: `yes`, `True` or
+any other value is the same as an empty one. (Since version 2.0.0: before, an article without `draft: true` was
+published.)
+
+The state is a field of articles only:
+
+- The home article (`category: Home` or the folder `home`, and `home: true` in a multilingual site) carries a state too.
+  A home article with `preview: true` does not fill the home page. In a single-language site it is built at its own
+  address, as every preview; in a multilingual site a home article has no page of its own, so the build skips it and
+  warns, and the home page of that language is built without it.
+- The section name files of a multilingual site (`de-erneuerbare-energie.md`) are not articles and need no state: a
+  section is shown when it has a published article in the language of the page.
+- A Markdown file without a language prefix in a multilingual site is a note, and is skipped as before.
+- Template pages (see [Template pages](#template-pages)) are no articles, and are built as before.
+- On an encrypted site, a preview page is encrypted like every other page; the visible page around it carries
+  `noindex` as every encrypted page does, and the encrypted page inside carries the robots line of the preview.
+
+The generator writes no sitemap and no feed; a site that adds one takes the published articles, `articles` of the
+result of `generateSite` without those with `preview: true`. The result also holds `previews`, the addresses of the
+preview pages.
+
 ## Templates
 
 | Placeholder | |
@@ -213,7 +274,7 @@ becomes
 - A section without dated articles gives an empty list.
 - The list expects dated content: when the section holds a published undated article, the build stops
   with `The list updates expects dated content; content/updates/hardware/ is undated.` A name that is no
-  section folder of the content directory stops it too. Drafts, notes and files that are not published do not count.
+  section folder of the content directory stops it too. Drafts, previews, notes and files that are not published do not count.
 
 ### The newest dated article
 
@@ -267,7 +328,7 @@ becomes
 - The errors are those of the list. The check runs before the build directory is touched, and names the template:
   `The list news expects dated content; content/news/ is not a section of the site. It is named in templates/index.html.`
   A name that is no section folder, a section that holds a published undated article, and a name with an
-  ending that no section has (`{{latest:updates:older}}`) stop the build. Drafts, notes and files that are not
+  ending that no section has (`{{latest:updates:older}}`) stop the build. Drafts, previews, notes and files that are not
   published do not count.
 
 ### The list of sections
@@ -303,7 +364,7 @@ becomes
   item is a section of the same page. Spaces around the items are ignored. A list that
   is not written like this, or that names a section twice, stops the build.
 - The articles of a section are in the order of `order:` of their frontmatter (lowest
-  first), then by folder name. Drafts, notes and articles with `toc: false` are left
+  first), then by folder name. Drafts, previews, notes and articles with `toc: false` are left
   out. A section without a published article has its heading and nothing under it.
 - Which templates: `index.html`, `article.html` and the template pages are read for
   lists, and the lists work in all of them. The error names the template. A list
@@ -419,13 +480,15 @@ content/
     the-grid/
       de-das-netz.md              → /erneuerbare-energie/das-netz.html
       en-the-grid.md              → /english/renewable-energy/the-grid.html
+                                    (each with draft:, preview: and publish: in its frontmatter)
       images/  pdfs/              → /media/renewable-energy/the-grid/… (shared)
   home/start/
     de-start.md  en-start.md      home: true → fills the home page of that language
 ```
 
-- Article frontmatter: `title` (required), `authors`, `image`, `card`, `caption`,
-  `order`, `toc`, `draft`, and `home: true` for the home page article. No `category`
+- Article frontmatter: `draft`, `preview` and `publish` (see [Draft, preview, publish](#draft-preview-publish)),
+  `title` (required), `authors`, `image`, `card`, `caption`,
+  `order`, `toc`, and `home: true` for the home page article. No `category`
   (the sections give the headings).
 - Section files: `title` (required) and `order`. Text below the frontmatter is
   the section's introduction: on the home page it appears between the section
