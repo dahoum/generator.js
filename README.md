@@ -50,6 +50,7 @@ authors: Jane Doe
 image: images/1.jpeg         # hero image and og:image
 card: images/card.png        # image of the link previews instead of image: (see below)
 caption: Caption of the image, its alt text and og:description
+c: © Jane Doe                # copyright note, at the end of the article
 lang: de                     # default: defaultLang
 order: 1                     # position in the table of contents (lowest first); otherwise sorted by folder name
 toc: false                   # hide from the table of contents
@@ -64,6 +65,13 @@ Each of them ends in two spaces, so that GitHub shows the three lines one under 
 description of the page for link previews (`og:description`). The field was named `explanation:` before version
 1.14.0: an article that still has `explanation:` stops the build with an error that names the file and says to write
 `caption:` instead.
+
+`c:` is the copyright note of the article, for example of its title image. The article ends with it, after the
+last element of the body (the last paragraph, list or heading, and the footnotes if there are any), in
+`<p class="article-copyright">`. The note is plain text: no Markdown and no links; `&`, `<`, `>` and `"` are escaped,
+and characters such as `©` are kept as they are. The space between the body and the note is the site's CSS
+(`.article-copyright`). An article without `c:`, or with an empty `c:`, has no note. A section file does not show
+`c:`. (Since version 2.1.0.)
 
 `card:` is the image that link previews show (`og:image` and `twitter:image`, with `og:image:width` and
 `og:image:height`) in place of `image:`, for example the hero image with the title on it, made for Facebook and
@@ -216,7 +224,7 @@ preview pages.
 
 | Placeholder | |
 |---|---|
-| `{{title}}`, `{{authors}}`, `{{caption}}`, `{{image}}`, `{{content}}` | article fields (template lines for empty optional fields are removed: `<p class="article-caption">{{caption}}</p>` and the `og:description` and `twitter:description` lines when there is no `caption:`). An `article.html` that still uses `{{explanation}}`, the name before version 1.14.0, stops the build |
+| `{{title}}`, `{{authors}}`, `{{caption}}`, `{{image}}`, `{{content}}` | article fields; `{{content}}` ends with the copyright note of `c:`, if any (template lines for empty optional fields are removed: `<p class="article-caption">{{caption}}</p>` and the `og:description` and `twitter:description` lines when there is no `caption:`). An `article.html` that still uses `{{explanation}}`, the name before version 1.14.0, stops the build |
 | `{{date}}`, `{{dateIso}}` | the date of a dated article: as text in the language of the page (`6 December 2026`, German `6. Dezember 2026`, written by `Intl.DateTimeFormat`), and as `2026-12-06` for `<time datetime>` |
 | `{{updated}}`, `{{updatedIso}}` | the same for the `updated:` date |
 | `{{dated:section}}` | the list of the dated articles of a section (see below); in every template that is built with the page: `index.html`, `article.html` and the template pages, not in `footer.html` |
@@ -487,7 +495,7 @@ content/
 ```
 
 - Article frontmatter: `draft`, `preview` and `publish` (see [Draft, preview, publish](#draft-preview-publish)),
-  `title` (required), `authors`, `image`, `card`, `caption`,
+  `title` (required), `authors`, `image`, `card`, `caption`, `c`,
   `order`, `toc`, and `home: true` for the home page article. No `category`
   (the sections give the headings).
 - Section files: `title` (required) and `order`. Text below the frontmatter is
