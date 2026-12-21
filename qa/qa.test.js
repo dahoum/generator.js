@@ -12,6 +12,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const qa = require('./qa.js');
+const sister = require('./helpers/sister.js');
 
 /**
  * Run qa.js as a command.
@@ -130,7 +131,7 @@ test('qa.js reports durations, and runs TypeScript with qa/tsconfig.json', durat
  * @returns {Promise<void>} Resolves when the checks are done.
  */
 async function loggedCommand() {
-  const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'qa-log-'));
+  const directory = sister.newFolder('qa-log-');
   const logFile = path.join(directory, 'Output.log');
   fs.writeFileSync(logFile, 'first\n');
   const shown = { stdout: '', stderr: '' };
@@ -174,6 +175,6 @@ async function loggedCommand() {
   print('a line');
   assert.deepStrictEqual(printed, ['a line']);
   assert.ok(fs.readFileSync(logFile, 'utf8').endsWith('a line\n'));
-  fs.rmSync(directory, { recursive: true, force: true });
+  sister.removeByList(directory);
 }
 test('qa.js --all shows the output of each check and writes it to Output.log', loggedCommand);

@@ -707,7 +707,7 @@ runner, without dependencies. `qa/qa.js` runs the checks in three ways:
 |---|---|---|
 | `node qa/qa.js` | anywhere | Nothing: it prints the help, with what the other two run, where, and how long they take. |
 | `node qa/qa.js --partial`, also `npm test` | any computer with Node 18 or newer, without the network and without a browser; Claude in the cloud; a site before each build | The fast checks, about 5 seconds: every `*.test.js` of `qa/`. These are the unit tests (`qa/unit/`), among them the encryption round trip and the check that no name, mail address or key of a recipient is published; the style check (`qa/style.test.js`); and the tests of the QA tools (`qa/tools/`, `qa/qa.test.js`). |
-| `node qa/qa.js --all`, also `npm run qa` | the Mac only, with Node 22 or newer | Every check, about 10 minutes with 8 cores or more, in this order, up to the first that fails: `--partial`, the TypeScript check, the coverage, the real browsers, the mutation run. It writes everything it prints, and the output of every check, to `Output.log` at the root of generator.js (ignored by Git): the file to upload when a check fails. |
+| `node qa/qa.js --all`, also `npm run qa` | the Mac only, with Node 22 or newer | Every check, about 10 minutes with 8 cores or more, in this order, up to the first that fails: `--partial`, the TypeScript check, the coverage, the real browsers, the mutation run. It writes everything it prints, and the output of every check, to `qa/Output.log` in generator.js itself (ignored by Git): the file to upload when a check fails, and where what there is to fix is read, as the sister folder keeps nothing. |
 
 The checks of `--all` after `--partial`:
 
@@ -743,9 +743,15 @@ The checks of `--all` after `--partial`:
   one, as many at a time as the computer has cores: about 10 minutes with 8
   cores, about an hour with 2. Survivors that cannot be detected by any test
   are listed with a reason in `qa/equivalent-mutants.js`. `--rerun` repeats only the last survivors,
-  `--lines 100-200` limits the run. Each test run has the sandbox of its mutant
-  as temporary folder and is a process group of its own, which ends at the
-  timeout as a whole.
+  `--lines 100-200` limits the run. Each test run works in the folder of its
+  mutant, inside the sister folder `generator.js-qa`, and is a process group of
+  its own, which ends at the timeout as a whole.
+
+The tests and the tools never use the temporary folder of the system. They
+work in `generator.js-qa`, the sister folder beside the repository (in the
+build of a site, beside `generator.js` in `node_modules`), and remove what they
+made file by file, then each folder once it is empty: nothing is deleted with
+what is in it (`qa/helpers/sister.js`).
 
 Once on the Mac, before the first `--all`: `safaridriver --enable` (allows
 Safari to be driven; asks for the password of the Mac), Google Chrome in
@@ -765,7 +771,7 @@ When a check fails, `qa.js` ends with exit code 1, and `&&` stops the build.
 For arguments it does not know, `qa.js` prints the help and ends with exit code
 2, so a mistyped build command stops the build too. `--partial` needs nothing
 but Node and the files of generator.js that `npm ci` installs, and the tests
-remove the temporary sites they build.
+remove the sites they build.
 
 Layout:
 
@@ -775,8 +781,9 @@ qa/
   qa.test.js            tests of the runner
   tsconfig.json         the settings of the TypeScript check
   unit/                 unit tests of generator.js, one file per area
-  helpers/              test data (hand-built JPEG/PNG files, example sites), the module loader, and a
-                        simulated browser for the loader of encrypted pages
+  helpers/              test data (hand-built JPEG/PNG files, example sites), the module loader, a
+                        simulated browser for the loader of encrypted pages, and the sister folder
+                        generator.js-qa the tests work in (sister.js)
   tools/                tokenizer, style checker, mutation operators and runner, the real browsers,
                         with their own tests
   style.test.js         runs the style checker on every .js file

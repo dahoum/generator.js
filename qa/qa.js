@@ -23,11 +23,12 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 
 /**
- * The log of --all: everything --all prints, and the output of every check it runs, for the
- * owner to upload when a check fails.
+ * The log of --all, in qa/ of generator.js itself: everything --all prints, and the output of
+ * every check it runs, for the owner to upload when a check fails. The tests work in the
+ * sister folder and leave nothing there, so what there is to fix is read here.
  * @type {string}
  */
-const OUTPUT_LOG = path.join(ROOT, 'Output.log');
+const OUTPUT_LOG = path.join(ROOT, 'qa', 'Output.log');
 
 /**
  * The TypeScript check of the JSDoc against the code, as npx runs it: the
@@ -65,7 +66,7 @@ const HELP = [
   'node qa/qa.js --all                                                       npm run qa',
   '  Every check, on the Mac only: about 10 minutes with 8 cores or more, most of it the mutation run.',
   '  It stops at the first check that fails.',
-  '  It writes everything it prints to Output.log, at the root of generator.js: the file to upload.',
+  '  It writes everything it prints to qa/Output.log, in generator.js itself: the file to upload.',
   '  1. --partial.',
   '  2. TypeScript checks the JSDoc against the code (qa/tsconfig.json): npx fetches',
   '     typescript@7 and @types/node@22 into its cache, nothing is installed in the project.',

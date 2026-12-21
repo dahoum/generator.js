@@ -16,6 +16,7 @@ const test = require('node:test');
 
 const generator = require('../helpers/subject.js').generator;
 const fixtures = require('../helpers/fixtures.js');
+const sister = require('../helpers/sister.js');
 
 /**
  * The names of the page folders.
@@ -354,8 +355,8 @@ function headingOfASection() {
     'templates/capabilities.html': '{{sections:capabilities/controller-logs}}',
     'content/capabilities/controller-logs/a/README.md': '---\npublish: true\ntitle: A\n---\nA.',
   });
-  fs.rmSync(path.join(root, 'content', 'capabilities', 'portal'), { recursive: true });
-  fs.rmSync(path.join(root, 'content', 'capabilities', 'batteries'), { recursive: true });
+  sister.removeByList(path.join(root, 'content', 'capabilities', 'portal'));
+  sister.removeByList(path.join(root, 'content', 'capabilities', 'batteries'));
   build(root);
   assert.strictEqual(
     built(root, 'capabilities.html'),
@@ -374,7 +375,7 @@ function emptySection() {
     'templates/capabilities.html': '{{sections:capabilities/portal,quiet}}',
     'content/capabilities/quiet/draft/README.md': '---\ntitle: Draft\ndraft: true\n---\nDraft.',
   });
-  fs.rmSync(path.join(root, 'content', 'capabilities', 'batteries'), { recursive: true });
+  sister.removeByList(path.join(root, 'content', 'capabilities', 'batteries'));
   build(root);
   assert.ok(built(root, 'capabilities.html').endsWith('<li class="capability-section" id="quiet">Quiet</li>'));
 }
@@ -517,7 +518,7 @@ function anArticleIsNoSection() {
     'templates/capabilities.html': '{{sections:capabilities/portal,batteries,login}}',
     'content/capabilities/login/README.md': '---\npublish: true\ntitle: Login\n---\nLogin.',
   });
-  fs.rmSync(path.join(root, 'content', 'capabilities', 'batteries', 'storage'), { recursive: true });
+  sister.removeByList(path.join(root, 'content', 'capabilities', 'batteries', 'storage'));
   assertStops(root, ['names the section login', 'content/capabilities/login/ is not a section folder']);
 }
 test('a list that names an article folder as a section stops the build', anArticleIsNoSection);

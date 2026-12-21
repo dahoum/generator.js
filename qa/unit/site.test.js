@@ -13,6 +13,7 @@ const test = require('node:test');
 
 const subject = require('../helpers/subject.js');
 const fixtures = require('../helpers/fixtures.js');
+const sister = require('../helpers/sister.js');
 
 const generator = subject.generator;
 
@@ -735,7 +736,7 @@ test('generateSite creates a missing content directory', createsContentDirectory
  */
 function nothingToPublish() {
   const root = fixtures.makeSite();
-  fs.rmSync(path.join(root, 'content'), { recursive: true });
+  sister.removeByList(path.join(root, 'content'));
   fixtures.writeFiles(root, { 'content/a/b/b.md': 'no frontmatter', 'public/keep.txt': 'keep' });
   const logger = fixtures.recordingLogger();
   assert.strictEqual(generator.generateSite({ rootDir: root, logger: logger }), null);
@@ -751,6 +752,7 @@ test('generateSite builds nothing when no article can be published', nothingToPu
  */
 function refusesToBuild() {
   const root = fixtures.makeSite();
+  const real = fs.realpathSync(root);
   const logger = fixtures.recordingLogger();
   assert.throws(
     /**
@@ -761,7 +763,7 @@ function refusesToBuild() {
     function buildIntoRoot() {
       generator.generateSite({ rootDir: root, buildDir: root, logger: logger });
     },
-    { message: 'Refusing to use ' + root + ' as build directory: deleting it would delete ' + root + '.' }
+    { message: 'Refusing to use ' + real + ' as build directory: deleting it would delete ' + real + '.' }
   );
   assert.throws(
     /**
@@ -783,7 +785,7 @@ function refusesToBuild() {
     function buildIntoTemplates() {
       generator.generateSite({ rootDir: root, buildDir: path.join(root, 'templates'), logger: logger });
     },
-    { message: 'Refusing to use ' + path.join(root, 'templates') + ' as build directory: deleting it would delete ' + path.join(root, 'templates') + '.' }
+    { message: 'Refusing to use ' + path.join(real, 'templates') + ' as build directory: deleting it would delete ' + path.join(real, 'templates') + '.' }
   );
   assert.throws(
     /**
@@ -794,7 +796,7 @@ function refusesToBuild() {
     function buildIntoContent() {
       generator.generateSite({ rootDir: root, buildDir: path.join(root, 'content'), logger: logger });
     },
-    { message: 'Refusing to use ' + path.join(root, 'content') + ' as build directory: deleting it would delete ' + path.join(root, 'content') + '.' }
+    { message: 'Refusing to use ' + path.join(real, 'content') + ' as build directory: deleting it would delete ' + path.join(real, 'content') + '.' }
   );
   const work = path.join(root, 'work');
   fs.mkdirSync(work);
@@ -813,6 +815,28 @@ function refusesToBuild() {
          */
         function build() {
           return generator.generateSite({ rootDir: root, buildDir: work, logger: logger });
+        }
+      );
+    },
+    { message: 'Refusing to use ' + fs.realpathSync(work) + ' as build directory: deleting it would delete ' + fs.realpathSync(work) + '.' }
+  );
+  const link = path.join(root, 'link-to-work');
+  fs.symlinkSync(work, link);
+  assert.throws(
+    /**
+     * Build into the working directory, named by a symbolic link to it.
+     *
+     * @returns {void}
+     */
+    function buildIntoWorkingDirectoryByLink() {
+      inDirectory(work,
+        /**
+         * Build the site.
+         *
+         * @returns {*} What generateSite returns.
+         */
+        function build() {
+          return generator.generateSite({ rootDir: root, buildDir: link, logger: logger });
         }
       );
     },

@@ -30,6 +30,7 @@ const path = require('path');
 const vm = require('vm');
 
 const mutators = require('./mutators.js');
+const sister = require('../helpers/sister.js');
 const equivalentMutants = require('../equivalent-mutants.js');
 
 /**
@@ -171,6 +172,7 @@ function runTests(subjectFile, sandbox, testFiles, timeout) {
   function start(resolve) {
     const environment = Object.assign({}, process.env, {
       GENERATOR_UNDER_TEST: subjectFile,
+      GENERATOR_QA_FOLDER: sandbox,
       HOME: sandbox,
       USERPROFILE: sandbox,
       TMPDIR: sandbox,
@@ -238,7 +240,7 @@ async function runMutant(source, mutant, workRoot, testFiles) {
   const subjectFile = path.join(sandbox, 'generator.js');
   fs.writeFileSync(subjectFile, mutators.applyMutant(source, mutant));
   const outcome = await runTests(subjectFile, sandbox, testFiles, TIMEOUT_MILLISECONDS);
-  fs.rmSync(sandbox, { recursive: true, force: true });
+  sister.removeByList(sandbox);
   let status = 'killed';
   if (outcome === 'passed') {
     status = 'survived';
@@ -335,7 +337,7 @@ async function main(argv) {
   const options = parseArguments(argv);
   const source = fs.readFileSync(SUBJECT, 'utf8');
   const testFiles = unitTestFiles();
-  const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'generator-mutation-'));
+  const workRoot = sister.newFolder('generator-mutation-');
 
   const baselineSandbox = path.join(workRoot, 'baseline');
   fs.mkdirSync(baselineSandbox);
@@ -370,7 +372,7 @@ async function main(argv) {
   }
 
   const results = await runPool(selected, parallel, run);
-  fs.rmSync(workRoot, { recursive: true, force: true });
+  sister.removeByList(workRoot);
 
   const allowed = new Map();
   for (const entry of equivalentMutants) {

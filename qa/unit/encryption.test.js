@@ -17,6 +17,7 @@ const vm = require('node:vm');
 
 const subject = require('../helpers/subject.js');
 const fixtures = require('../helpers/fixtures.js');
+const sister = require('../helpers/sister.js');
 
 const generator = subject.generator;
 
@@ -1009,7 +1010,7 @@ test('the command line prints the refusal once, between empty lines', secretWith
  */
 function nothingToEncrypt() {
   const root = makeEncryptedSite();
-  fs.rmSync(path.join(root, 'content'), { recursive: true });
+  sister.removeByList(path.join(root, 'content'));
   fixtures.writeFiles(root, { 'content/a/b/b.md': 'no frontmatter', 'public/keep.txt': 'keep' });
   const logger = fixtures.recordingLogger();
   assert.strictEqual(generator.generateSite({ rootDir: root, logger: logger, environment: { GENERATOR_SECRET: SECRET } }), null);
@@ -1017,7 +1018,7 @@ function nothingToEncrypt() {
   assert.deepStrictEqual(logger.logs, ['No publishable .md files found in ' + path.join(root, 'content') + '/']);
 
   const fresh = makeEncryptedSite();
-  fs.rmSync(path.join(fresh, 'content'), { recursive: true });
+  sister.removeByList(path.join(fresh, 'content'));
   const freshLogger = fixtures.recordingLogger();
   assert.strictEqual(generator.generateSite({ rootDir: fresh, logger: freshLogger, environment: { GENERATOR_SECRET: SECRET } }), null);
   assert.deepStrictEqual(freshLogger.logs, ['Created ' + path.join(fresh, 'content') + '/ — add your .md files here.']);

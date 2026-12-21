@@ -12,6 +12,7 @@ const test = require('node:test');
 
 const generator = require('../helpers/subject.js').generator;
 const fixtures = require('../helpers/fixtures.js');
+const sister = require('../helpers/sister.js');
 
 /**
  * The languages of the multilingual test sites.
@@ -85,7 +86,7 @@ const PAGE_END = '\n<footer><a href="../legal/impressum.html">Impressum</a></foo
  */
 function makeBilingualSite(files) {
   const root = fixtures.makeSite();
-  fs.rmSync(path.join(root, 'content'), { recursive: true });
+  sister.removeByList(path.join(root, 'content'));
   fixtures.writeFiles(root, files);
   return root;
 }

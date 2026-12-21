@@ -2662,8 +2662,26 @@ function generateCategoriesHtml(articles, contentDir) {
 // ---------------------------------------------------------------------------
 
 /**
+ * A directory with every symbolic link of its path resolved, so that two names
+ * of one directory are the same, such as /var/folders/… and
+ * /private/var/folders/… on a Mac; a path that does not exist yet, resolved
+ * only.
+ *
+ * @param {string} directory - A directory.
+ * @returns {string} Its real path, or its resolved path.
+ */
+function realPathOf(directory) {
+  const resolved = path.resolve(directory);
+  if (fs.existsSync(resolved)) {
+    return fs.realpathSync(resolved);
+  }
+  return resolved;
+}
+
+/**
  * Refuse build directories that would take sources (or worse) with them when
- * they are deleted before the build.
+ * they are deleted before the build. The directories are compared by their
+ * real paths, so that a symbolic link does not hide that they are one.
  *
  * @param {string} buildDir - Proposed build directory.
  * @param {Array<string>} protectedDirs - Directories that must survive.
@@ -2673,12 +2691,12 @@ function generateCategoriesHtml(articles, contentDir) {
  *   directory, or one of (or a parent of) the protected directories.
  */
 function assertSafeBuildDir(buildDir, protectedDirs, homeDir) {
-  const target = path.resolve(buildDir);
-  if (target === path.parse(target).root || target === path.resolve(homeDir)) {
+  const target = realPathOf(buildDir);
+  if (target === path.parse(target).root || target === realPathOf(homeDir)) {
     throw new Error('Refusing to use ' + target + ' as build directory.');
   }
   for (const directory of protectedDirs) {
-    const protectedPath = path.resolve(directory);
+    const protectedPath = realPathOf(directory);
     if (protectedPath === target || protectedPath.startsWith(target + path.sep)) {
       throw new Error('Refusing to use ' + target + ' as build directory: deleting it would delete ' + protectedPath + '.');
     }

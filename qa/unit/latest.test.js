@@ -12,6 +12,7 @@ const test = require('node:test');
 
 const generator = require('../helpers/subject.js').generator;
 const fixtures = require('../helpers/fixtures.js');
+const sister = require('../helpers/sister.js');
 
 /**
  * The languages of the multilingual site.
@@ -229,7 +230,7 @@ function imageAndIntro() {
   assert.ok(plain.includes('<a class="update-preview" href="../../../2026/12/10/pic.html">'));
   assert.ok(plain.includes('<img class="update-preview-image" src="../../../2026/12/10/pic/images/q.png" alt="Pic &lt;1&gt;">'));
   assert.ok(plain.includes('<span class="update-preview-intro">Picture.&nbsp;<span class="update-preview-more">&rarr;</span></span>'));
-  fs.rmSync(path.join(root, 'content', 'updates', '2026', '12', '10'), { recursive: true });
+  sister.removeByList(path.join(root, 'content', 'updates', '2026', '12', '10'));
   build(root);
   const without = built(root, 'archive.html');
   assert.strictEqual(without, [
@@ -428,8 +429,8 @@ function multilingualEmptyAndErrors() {
     'templates/index.html': '[{{latest:updates}}]',
     'templates/article.html': '{{title}}',
   });
-  fs.rmSync(path.join(root, 'content', 'updates', '2026', '12', '06'), { recursive: true });
-  fs.rmSync(path.join(root, 'content', 'updates', '2026', '12', '07'), { recursive: true });
+  sister.removeByList(path.join(root, 'content', 'updates', '2026', '12', '06'));
+  sister.removeByList(path.join(root, 'content', 'updates', '2026', '12', '07'));
   fs.writeFileSync(path.join(root, 'content', 'updates', '2026', '11', '04', 'old', 'de-aelter.md'), '---\npublish: true\ntitle: Älter\n---\nVorher.');
   buildBilingual(root);
   assert.ok(built(root, 'index.html').includes('Älter'));

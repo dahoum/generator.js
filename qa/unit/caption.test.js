@@ -13,6 +13,7 @@ const test = require('node:test');
 
 const generator = require('../helpers/subject.js').generator;
 const fixtures = require('../helpers/fixtures.js');
+const sister = require('../helpers/sister.js');
 
 /**
  * The languages of the multilingual test sites.
@@ -77,7 +78,7 @@ function built(root, relative) {
  */
 function makeBilingualSite(germanArticle) {
   const root = fixtures.makeSite();
-  fs.rmSync(path.join(root, 'content'), { recursive: true });
+  sister.removeByList(path.join(root, 'content'));
   fixtures.writeFiles(root, {
     'content/cat/de-kategorie.md': '---\npublish: true\ntitle: Kategorie\n---\n',
     'content/cat/en-category.md': '---\npublish: true\ntitle: Category\n---\n',

@@ -6,8 +6,9 @@
  */
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+
+const sister = require('./sister.js');
 
 /**
  * @typedef {Object} RecordingLogger
@@ -244,8 +245,8 @@ function cleanPng() {
 }
 
 /**
- * The temporary directories this process created. They are removed when the
- * process ends, so that the tests leave nothing behind: one run of the unit
+ * The directories this process created in the folder the tests work in
+ * (sister.js). They are removed when the process ends, file by file, so that the tests leave nothing behind: one run of the unit
  * tests makes about 80 of them.
  * @type {Array<string>}
  */
@@ -258,7 +259,7 @@ const TEMPORARY_DIRECTORIES = [];
  */
 function removeTemporaryDirectories() {
   for (const directory of TEMPORARY_DIRECTORIES) {
-    fs.rmSync(directory, { recursive: true, force: true });
+    sister.removeByList(directory);
   }
 }
 
@@ -270,7 +271,7 @@ process.on('exit', removeTemporaryDirectories);
  * @returns {string} Its path.
  */
 function tempDir() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'generator-qa-'));
+  const directory = sister.newFolder('generator-qa-');
   TEMPORARY_DIRECTORIES.push(directory);
   return directory;
 }
