@@ -67,7 +67,7 @@ description of the page for link previews (`og:description`). The field was name
 `caption:` instead.
 
 `c:` is the copyright note of the article, for example of its title image. The article ends with it, after the
-last element of the body (the last paragraph, list or heading, and the footnotes if there are any), in
+last element of the body (the last paragraph, list, heading or quote, and the footnotes if there are any), in
 `<p class="article-copyright">`. The note is plain text: no Markdown and no links; `&`, `<`, `>` and `"` are escaped,
 and characters such as `©` are kept as they are. The space between the body and the note is the site's CSS
 (`.article-copyright`). An article without `c:`, or with an empty `c:`, has no note. A section file does not show
@@ -318,10 +318,10 @@ becomes
   The `alt` text is the `caption:` of the article, or its title when it has none. An article without `image:`
   has no `<img>` line.
 - The intro is the first paragraph of the article as plain text, written HTML-safe: a line of text, as the page
-  shows it (so not a heading, a list item, a line with only an image, or a footnote definition). Emphasis,
-  links, code marks, footnote references and HTML tags are removed, and the text of a link stays. After the text
-  come `&nbsp;` and `<span class="update-preview-more">&rarr;</span>`; an article without a paragraph has the
-  arrow only.
+  shows it (so not a heading, a list item, a line with only an image, or a footnote definition). A line of a quote
+  counts too, and shows without its `>`. Emphasis, links, code marks, footnote references and HTML tags are removed,
+  and the text of a link stays. After the text come `&nbsp;` and
+  `<span class="update-preview-more">&rarr;</span>`; an article without a paragraph has the arrow only.
 - `{{dated:section}}` keeps listing every dated article, the newest too, so a template that does not use
   `{{latest:section}}` does not change. `{{dated:section:older}}` is the same list without the newest article, with
   its year heading where the list starts; it is empty for a section with one article. The two go together
@@ -431,7 +431,39 @@ unless `generator.yaml` names one as an exception. The log of the build counts t
 Supported: `#`–`######` headings, `-`/`*` and `1.` lists, `_em_`/`*em*`,
 `__strong__`/`**strong**`, `` `code` ``, `[links](url)` (`pdfs/…` links are
 resolved), bare `https://` URLs, `![caption](images/…)` on its own line (the caption is shown below the image in
-`<p class="article-caption">`), and inline HTML. Every non-empty line is its own paragraph.
+`<p class="article-caption">`), `>` quotes, and inline HTML. Every non-empty line is its own paragraph.
+
+### Quotes
+
+Consecutive lines that begin with `>` are one quote, a `<blockquote>`. (Since version 2.2.0: before, such a line was
+a paragraph with a visible `>`.)
+
+```
+> First line
+>
+> Second line with **bold**
+```
+
+becomes
+
+```html
+<blockquote>
+<p>First line</p>
+<p>Second line with <strong>bold</strong></p>
+</blockquote>
+```
+
+- `> text`, `>text` and spaces before the `>` are the same. Every quoted line is a paragraph of its own, as
+  everywhere; a line with `>` alone is an empty line inside the quote, and does not end it.
+- An empty line, or a line without `>`, ends the quote: two quotes with an empty line between them are two
+  `<blockquote>`.
+- The text of a quote is Markdown like the text of the article: emphasis, code, links, footnotes, headings, lists and
+  images work in it. `> > text` is a quote in the quote.
+- A quote without text (only `>`) leaves nothing on the page.
+- `>` is a quote only at the beginning of a line; anywhere else, also after the `-` of a list item, it stays as
+  written. A line that is to begin with the character itself is written `&gt; text`.
+- The `<blockquote>` has no class and no style: the site styles `blockquote` in its own CSS.
+- Home page paragraphs and section introductions are plain paragraphs: they show the text of a quote without the `>`.
 
 ### Footnotes
 
@@ -457,7 +489,7 @@ Brooks counted these lines.[^brooks]
   code) and references to other footnotes. When a name is defined twice, the first definition counts.
 - A reference without definition stays as written; a definition without
   reference is left out. An article without references has no footnotes section.
-- Footnotes work in the article body only: home page paragraphs and section
+- Footnotes work in the article body only, its quotes included: home page paragraphs and section
   introductions leave the syntax as text, and image captions cannot contain `]`.
 
 ## Multilingual sites
