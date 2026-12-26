@@ -2,6 +2,10 @@
 
 generator.js is a static site generator in plain Node.js (18 or newer), without dependencies: one file, `generator.js`. `README.md` documents its options, the content layout, the frontmatter and the template placeholders. The website ivorjuechtern.de (Ivor-Juechtern-UG/www) is built with it.
 
+## Session
+
+At the start of a session, Claude turns off the prompt suggestions: `"promptSuggestionEnabled": false` in the settings of Claude Code.
+
 ## Questions: one at a time
 
 The owner asked for this, and it matters more than anything below. A long list of questions is overwhelming, and hard to answer together with its follow-ups.
