@@ -284,6 +284,21 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  */
 
 /**
+ * @typedef {Object} BlockContext
+ * @property {string} outputDir - Directory of the page in the build directory.
+ * @property {string} articleDir - Where the article's `images/` and `pdfs/` are published.
+ * @property {(target: string) => string} linkHref - Resolves the target of a `[text](target)` link.
+ * @property {Footnotes} footnotes - Footnotes of the page; references are recorded here.
+ */
+
+/**
+ * @typedef {Object} BlockState
+ * @property {Array<string>} html - The blocks rendered so far.
+ * @property {string} openList - `ul` or `ol` while a list is open, otherwise empty.
+ * @property {Array<string>} openQuote - The lines of the open quote, each without its first `>`; empty when no quote is open.
+ */
+
+/**
  * @typedef {Object} Logger
  * @property {(message: string) => void} log - Informational messages.
  * @property {(message: string) => void} warn - Warnings; the build continues.
@@ -1095,8 +1110,20 @@ function noFootnotes() {
 }
 
 /**
- * Collect the footnote definitions of an article. When a name is defined
- * twice, the first definition counts.
+ * Take the marks of quotes (`>`, and `> >` of a quote in a quote) away from the
+ * beginning of every line. The text of the quotes stays, and so does every
+ * other `>`.
+ *
+ * @param {string} text - Markdown, with `\n` line ends.
+ * @returns {string} The text without the marks.
+ */
+function withoutQuoteMarks(text) {
+  return text.replace(/(^|\n)[^\S\n]*(?:>[^\S\n]*)+/g, '$1');
+}
+
+/**
+ * Collect the footnote definitions of an article, also those inside a quote.
+ * When a name is defined twice, the first definition counts.
  *
  * @param {Array<string>} lines - Lines of the article body.
  * @returns {Map<string, string>} Markdown text of each definition, by name.
@@ -1104,7 +1131,7 @@ function noFootnotes() {
 function collectFootnoteDefinitions(lines) {
   const definitions = new Map();
   for (const line of lines) {
-    const definition = line.trim().match(FOOTNOTE_DEFINITION);
+    const definition = withoutQuoteMarks(line).trim().match(FOOTNOTE_DEFINITION);
     if (definition !== null && !definitions.has(definition[1])) {
       definitions.set(definition[1], definition[2]);
     }
@@ -1241,13 +1268,31 @@ function inline(text, linkHref, footnotes) {
 /**
  * Close the open list, if any.
  *
- * @param {{html: Array<string>, openList: string}} state - Rendering state; `openList` is `ul`, `ol` or empty.
+ * @param {BlockState} state - Rendering state.
  * @returns {void}
  */
 function closeList(state) {
   if (state.openList !== '') {
     state.html.push('</' + state.openList + '>');
     state.openList = '';
+  }
+}
+
+/**
+ * Close the open quote, if any: its lines are rendered as blocks of their own,
+ * inside a `<blockquote>`. A quote without content leaves nothing.
+ *
+ * @param {BlockState} state - Rendering state.
+ * @param {BlockContext} context - The page the quote belongs to.
+ * @returns {void}
+ */
+function closeQuote(state, context) {
+  if (state.openQuote.length > 0) {
+    const content = renderBlocks(state.openQuote, context);
+    if (content !== '') {
+      state.html.push('<blockquote>\n' + content + '\n</blockquote>');
+    }
+    state.openQuote = [];
   }
 }
 
@@ -1291,10 +1336,81 @@ function markdownToHtml(markdown, outputDir, articleRelativePath) {
 }
 
 /**
- * Convert an article body from Markdown to HTML. Every non-empty line is a
- * block: a heading, a list item, an image or a paragraph. Footnote
- * definitions are taken out of the text and rendered as a footnotes section
- * at the end.
+ * Render lines of Markdown as blocks. Every non-empty line is a block: a
+ * heading, a list item, an image or a paragraph. Consecutive lines that begin
+ * with `>` are one quote, whose text is rendered in the same way. Footnote
+ * definitions are left out.
+ *
+ * @param {Array<string>} lines - Lines of an article body, or of a quote in it.
+ * @param {BlockContext} context - The page the lines belong to.
+ * @returns {string} HTML, or an empty string when the lines hold no block.
+ */
+function renderBlocks(lines, context) {
+  const state = { html: [], openList: '', openQuote: [] };
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('>')) {
+      closeList(state);
+      state.openQuote.push(trimmed.substring(1));
+      continue;
+    }
+
+    closeQuote(state, context);
+
+    if (trimmed === '') {
+      closeList(state);
+      continue;
+    }
+
+    if (FOOTNOTE_DEFINITION.test(trimmed)) {
+      continue;
+    }
+
+    const heading = trimmed.match(/^(#{1,6})\s+(.*)/);
+    if (heading !== null) {
+      closeList(state);
+      const level = String(heading[1].length);
+      state.html.push('<h' + level + '>' + inline(heading[2], context.linkHref, context.footnotes) + '</h' + level + '>');
+      continue;
+    }
+
+    const bullet = trimmed.match(/^[-*]\s+(.*)/);
+    const numbered = trimmed.match(/^\d+[.)]\s+(.*)/);
+    if (bullet !== null || numbered !== null) {
+      let listType = 'ol';
+      let item = numbered;
+      if (bullet !== null) {
+        listType = 'ul';
+        item = bullet;
+      }
+      if (state.openList !== listType) {
+        closeList(state);
+        state.html.push('<' + listType + '>');
+        state.openList = listType;
+      }
+      state.html.push('<li>' + inline(item[1], context.linkHref, context.footnotes) + '</li>');
+      continue;
+    }
+
+    closeList(state);
+
+    const image = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (image !== null) {
+      state.html.push(renderImage(image[1], image[2].trim(), context.outputDir, path.join(context.articleDir, 'images'), context.linkHref));
+      continue;
+    }
+
+    state.html.push('<p>' + inline(trimmed, context.linkHref, context.footnotes) + '</p>');
+  }
+  closeList(state);
+  closeQuote(state, context);
+  return state.html.join('\n');
+}
+
+/**
+ * Convert an article body from Markdown to HTML: its blocks (see
+ * `renderBlocks`), then the footnote definitions as a footnotes section at the
+ * end.
  *
  * @param {string} markdown - Article body.
  * @param {string} outputDir - Directory of the page in the build directory.
@@ -1318,60 +1434,12 @@ function renderMarkdown(markdown, outputDir, articleDir) {
 
   const lines = normalizeNewlines(markdown).split('\n');
   const footnotes = createFootnotes(collectFootnoteDefinitions(lines));
-  const state = { html: [], openList: '' };
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed === '') {
-      closeList(state);
-      continue;
-    }
-
-    if (FOOTNOTE_DEFINITION.test(trimmed)) {
-      continue;
-    }
-
-    const heading = trimmed.match(/^(#{1,6})\s+(.*)/);
-    if (heading !== null) {
-      closeList(state);
-      const level = String(heading[1].length);
-      state.html.push('<h' + level + '>' + inline(heading[2], linkHref, footnotes) + '</h' + level + '>');
-      continue;
-    }
-
-    const bullet = trimmed.match(/^[-*]\s+(.*)/);
-    const numbered = trimmed.match(/^\d+[.)]\s+(.*)/);
-    if (bullet !== null || numbered !== null) {
-      let listType = 'ol';
-      let item = numbered;
-      if (bullet !== null) {
-        listType = 'ul';
-        item = bullet;
-      }
-      if (state.openList !== listType) {
-        closeList(state);
-        state.html.push('<' + listType + '>');
-        state.openList = listType;
-      }
-      state.html.push('<li>' + inline(item[1], linkHref, footnotes) + '</li>');
-      continue;
-    }
-
-    closeList(state);
-
-    const image = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-    if (image !== null) {
-      state.html.push(renderImage(image[1], image[2].trim(), outputDir, path.join(articleDir, 'images'), linkHref));
-      continue;
-    }
-
-    state.html.push('<p>' + inline(trimmed, linkHref, footnotes) + '</p>');
-  }
-  closeList(state);
+  const blocks = renderBlocks(lines, { outputDir: outputDir, articleDir: articleDir, linkHref: linkHref, footnotes: footnotes });
   const footnotesSection = renderFootnotes(footnotes, linkHref);
   if (footnotesSection !== '') {
-    state.html.push(footnotesSection);
+    return blocks + '\n' + footnotesSection;
   }
-  return state.html.join('\n');
+  return blocks;
 }
 
 // ---------------------------------------------------------------------------
@@ -1969,9 +2037,9 @@ function compareDatedEntries(first, second) {
 
 /**
  * Whether a line of an article body is a paragraph of the page: it is not empty, and it is not a footnote
- * definition, a heading, a list item or a line with only an image (see `renderMarkdown`).
+ * definition, a heading, a list item or a line with only an image (see `renderBlocks`).
  *
- * @param {string} line - A line of the body, trimmed.
+ * @param {string} line - A line of the body, trimmed and without the marks of a quote.
  * @returns {boolean} True for a paragraph.
  */
 function isParagraphLine(line) {
@@ -1983,15 +2051,16 @@ function isParagraphLine(line) {
 
 /**
  * The first paragraph of an article body as plain text, for the preview of
- * `{{latest:section}}`. As in the page, every line of text is a paragraph.
- * Emphasis, links, code marks, footnote references and raw HTML tags are
- * removed; the text of a link stays (the target of a link is not used).
+ * `{{latest:section}}`. As in the page, every line of text is a paragraph,
+ * also a line of a quote, which loses its `>`. Emphasis, links, code marks,
+ * footnote references and raw HTML tags are removed; the text of a link stays
+ * (the target of a link is not used).
  *
  * @param {string} body - Markdown body of the article.
  * @returns {string} The text, or an empty string when the article has no paragraph.
  */
 function introOfBody(body) {
-  for (const line of normalizeNewlines(body).split('\n')) {
+  for (const line of withoutQuoteMarks(normalizeNewlines(body)).split('\n')) {
     const trimmed = line.trim();
     if (isParagraphLine(trimmed)) {
       return inline(trimmed, String, noFootnotes()).replace(/<[^>]*>/g, '').replace(/\[\^[\w-]+\]/g, '').replace(/\s+/g, ' ').trim();
@@ -2888,7 +2957,9 @@ function reportLeftovers(html, name, logger) {
 }
 
 /**
- * Fill the home page fields from the home article.
+ * Fill the home page fields from the home article. A paragraph fills a `<p>`
+ * of the template, which cannot hold a quote: the text of a quote is a plain
+ * paragraph, without its `>`.
  *
  * @param {string} html - Index template, partly filled.
  * @param {Article} home - The home article.
@@ -2915,7 +2986,7 @@ function fillHomeArticle(html, home, indexDir, articleDir) {
     image = relativeUrl(indexDir, path.join(articleDir, home.image));
   }
   let result = fill(fill(html, 'homeTitle', home.title), 'homeImage', image);
-  const paragraphs = home.body.split(/\n\s*\n/);
+  const paragraphs = withoutQuoteMarks(home.body).split(/\n\s*\n/);
   for (let number = 1; number <= 4; number += 1) {
     let text = '';
     if (number <= paragraphs.length) {
@@ -3476,6 +3547,7 @@ function parseLanguageFileName(name, codes) {
 /**
  * Introduction of a section: the Markdown below the frontmatter of its name
  * file, one `<p class="section-text">` per paragraph. Links are kept as written.
+ * The text of a quote is a plain paragraph, without its `>`.
  *
  * @param {string} source - Contents of the section name file, with `\n` line ends.
  * @returns {string} HTML paragraphs, or an empty string when there is no text.
@@ -3496,7 +3568,7 @@ function sectionText(source) {
     return '';
   }
   const paragraphs = [];
-  for (const paragraph of match[1].split(/\n\s*\n/)) {
+  for (const paragraph of withoutQuoteMarks(match[1]).split(/\n\s*\n/)) {
     const text = paragraph.trim();
     if (text !== '') {
       paragraphs.push('<p class="section-text">' + inline(text.replace(/\s*\n\s*/g, ' '), keepHref, noFootnotes()) + '</p>');
@@ -5446,6 +5518,7 @@ module.exports = {
   checkSections: checkSections,
   checkTemplates: checkTemplates,
   closeList: closeList,
+  closeQuote: closeQuote,
   collectArticles: collectArticles,
   collectFootnoteDefinitions: collectFootnoteDefinitions,
   collectMultilingual: collectMultilingual,
@@ -5486,6 +5559,7 @@ module.exports = {
   fill: fill,
   fillArticleTemplate: fillArticleTemplate,
   withCopyrightNote: withCopyrightNote,
+  withoutQuoteMarks: withoutQuoteMarks,
   fillDateFields: fillDateFields,
   fillDatedLists: fillDatedLists,
   checkDatedLists: checkDatedLists,
@@ -5571,6 +5645,7 @@ module.exports = {
   relativeUrl: relativeUrl,
   reloadForKey: reloadForKey,
   renderArticle: renderArticle,
+  renderBlocks: renderBlocks,
   renderFootnotes: renderFootnotes,
   renderImage: renderImage,
   renderIndex: renderIndex,
