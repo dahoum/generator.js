@@ -229,6 +229,7 @@ function translationSources() {
       image: 'i.jpg',
       card: 'c.png',
       caption: 'E',
+      background: false,
       copyright: '© Jane Doe',
       lang: 'de',
       order: 2,

@@ -50,6 +50,7 @@ authors: Jane Doe
 image: images/1.jpeg         # hero image and og:image
 card: images/card.png        # image of the link previews instead of image: (see below)
 caption: Caption of the image, its alt text and og:description
+background: true              # the title stands on a background of its own (see below)
 c: © Jane Doe                # copyright note, at the end of the article
 lang: de                     # default: defaultLang
 order: 1                     # position in the table of contents (lowest first); otherwise sorted by folder name
@@ -65,6 +66,11 @@ Each of them ends in two spaces, so that GitHub shows the three lines one under 
 description of the page for link previews (`og:description`). The field was named `explanation:` before version
 1.14.0: an article that still has `explanation:` stops the build with an error that names the file and says to write
 `caption:` instead.
+
+`background: true` puts the title on a background of its own, for a title image on which the title is hard to read.
+The template says where: `{{background}}` in `article.html` becomes the CSS class `title-background`, for example in
+`<header class="article-hero-wrapper {{background}}">`, and the site's CSS draws the background. Without the field, or
+with any other value, `{{background}}` is empty. (Since version 2.3.0.)
 
 `c:` is the copyright note of the article, for example of its title image. The article ends with it, after the
 last element of the body (the last paragraph, list, heading or quote, and the footnotes if there are any), in
@@ -224,6 +230,7 @@ preview pages.
 
 | Placeholder | |
 |---|---|
+| `{{background}}` | the CSS class `title-background` for an article with `background: true`, otherwise empty |
 | `{{title}}`, `{{authors}}`, `{{caption}}`, `{{image}}`, `{{content}}` | article fields; `{{content}}` ends with the copyright note of `c:`, if any (template lines for empty optional fields are removed: `<p class="article-caption">{{caption}}</p>` and the `og:description` and `twitter:description` lines when there is no `caption:`). An `article.html` that still uses `{{explanation}}`, the name before version 1.14.0, stops the build |
 | `{{date}}`, `{{dateIso}}` | the date of a dated article: as text in the language of the page (`6 December 2026`, German `6. Dezember 2026`, written by `Intl.DateTimeFormat`), and as `2026-12-06` for `<time datetime>` |
 | `{{updated}}`, `{{updatedIso}}` | the same for the `updated:` date |

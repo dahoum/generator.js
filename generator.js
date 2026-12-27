@@ -395,6 +395,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @property {string} image - Hero image path relative to the article folder, or an empty string.
  * @property {string} card - Image for link previews (`card:` in the frontmatter), relative to the article folder, or an empty string; without it the previews show `image`.
  * @property {string} caption - Caption, `alt` text and description, or an empty string.
+ * @property {boolean} background - Whether the title stands on a background of its own (`background: true`), which the template draws.
  * @property {string} copyright - The copyright note of the article (`c:` in the frontmatter), shown at the end of the article, or an empty string.
  * @property {string} lang - Language code, or an empty string for the default.
  * @property {(number|null)} order - Position in the table of contents, or null.
@@ -2539,6 +2540,7 @@ function parseArticleSource(source, filePath, defaultCategory) {
       image: fieldOrEmpty(fields, 'image'),
       card: fieldOrEmpty(fields, 'card'),
       caption: captionField(fields, filePath),
+      background: fieldOrEmpty(fields, 'background') === 'true',
       copyright: fieldOrEmpty(fields, 'c'),
       lang: fieldOrEmpty(fields, 'lang'),
       order: parseOrder(fieldOrEmpty(fields, 'order')),
@@ -3112,6 +3114,19 @@ function previewPage(html) {
 }
 
 /**
+ * The CSS class that `{{background}}` puts into the article template.
+ *
+ * @param {Article} article - The article.
+ * @returns {string} `title-background` for an article with `background: true`, or an empty string.
+ */
+function backgroundClass(article) {
+  if (article.background) {
+    return 'title-background';
+  }
+  return '';
+}
+
+/**
  * Fill an article template with the fields of an article.
  *
  * @param {string} template - The article template.
@@ -3126,6 +3141,7 @@ function fillArticleTemplate(template, article, target, settings) {
   html = fill(html, 'logoHref', relativeUrl(outputDir, target.indexFile));
   html = fill(html, 'ogUrl', absoluteUrl(settings.siteUrl, path.relative(settings.buildDir, target.file)));
   html = fill(html, 'lang', target.lang);
+  html = fill(html, 'background', backgroundClass(article));
 
   // Optional fields: fill them, or remove the template line that would stay empty.
   if (article.authors !== '') {
@@ -3611,6 +3627,7 @@ function parseTranslationSource(source, filePath, lang) {
       image: fieldOrEmpty(fields, 'image'),
       card: fieldOrEmpty(fields, 'card'),
       caption: captionField(fields, filePath),
+      background: fieldOrEmpty(fields, 'background') === 'true',
       copyright: fieldOrEmpty(fields, 'c'),
       lang: lang,
       order: parseOrder(fieldOrEmpty(fields, 'order')),
