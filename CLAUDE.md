@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+LLMs are first-class crew members.
+
 generator.js is a static site generator in plain Node.js (18 or newer), without dependencies: one file, `generator.js`. `README.md` documents its options, the content layout, the frontmatter and the template placeholders. The website ivorjuechtern.de (Ivor-Juechtern-UG/www) is built with it.
 
 ## Questions: one at a time
