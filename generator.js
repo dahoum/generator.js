@@ -92,6 +92,12 @@ const INLINE_TOKENS =
   /`([^`]+)`|\[\^([\w-]+)\]|\[([^\]]+)\]\(([^)]+)\)|<\/?[a-zA-Z][^>]*>|(?<![\w/"'=])(https?:\/\/[^\s<>"()]*[^\s<>"().,;:!?'])/g;
 
 /**
+ * The drop cap at the beginning of a paragraph: one letter in two underscores, `__W__hile`.
+ * @type {RegExp}
+ */
+const DROP_CAP = /^__(\p{L})__/u;
+
+/**
  * A footnote definition on a line of its own: `[^name]: text`. The name is made
  * of letters, digits, `_` and `-`, the same as in a reference.
  * @type {RegExp}
@@ -1337,6 +1343,30 @@ function markdownToHtml(markdown, outputDir, articleRelativePath) {
 }
 
 /**
+ * The opening tag of a paragraph: with the class `drop-cap` when its first letter stands in two underscores,
+ * `__W__hile`.
+ *
+ * @param {string} text - Markdown text of the paragraph.
+ * @returns {string} The opening `<p>`.
+ */
+function paragraphStart(text) {
+  if (DROP_CAP.test(text)) {
+    return '<p class="drop-cap">';
+  }
+  return '<p>';
+}
+
+/**
+ * The text of a paragraph without the underscores of its drop cap: `__W__hile` is `While`.
+ *
+ * @param {string} text - Markdown text of a paragraph.
+ * @returns {string} The text.
+ */
+function withoutDropCap(text) {
+  return text.replace(DROP_CAP, '$1');
+}
+
+/**
  * Render lines of Markdown as blocks. Every non-empty line is a block: a
  * heading, a list item, an image or a paragraph. Consecutive lines that begin
  * with `>` are one quote, whose text is rendered in the same way. Footnote
@@ -1401,7 +1431,7 @@ function renderBlocks(lines, context) {
       continue;
     }
 
-    state.html.push('<p>' + inline(trimmed, context.linkHref, context.footnotes) + '</p>');
+    state.html.push(paragraphStart(trimmed) + inline(withoutDropCap(trimmed), context.linkHref, context.footnotes) + '</p>');
   }
   closeList(state);
   closeQuote(state, context);
@@ -2064,7 +2094,7 @@ function introOfBody(body) {
   for (const line of withoutQuoteMarks(normalizeNewlines(body)).split('\n')) {
     const trimmed = line.trim();
     if (isParagraphLine(trimmed)) {
-      return inline(trimmed, String, noFootnotes()).replace(/<[^>]*>/g, '').replace(/\[\^[\w-]+\]/g, '').replace(/\s+/g, ' ').trim();
+      return inline(withoutDropCap(trimmed), String, noFootnotes()).replace(/<[^>]*>/g, '').replace(/\[\^[\w-]+\]/g, '').replace(/\s+/g, ' ').trim();
     }
   }
   return '';
@@ -2992,7 +3022,7 @@ function fillHomeArticle(html, home, indexDir, articleDir) {
   for (let number = 1; number <= 4; number += 1) {
     let text = '';
     if (number <= paragraphs.length) {
-      text = inline(paragraphs[number - 1].trim().replace(/\s*\n\s*/g, ' '), homeLink, noFootnotes());
+      text = inline(withoutDropCap(paragraphs[number - 1].trim()).replace(/\s*\n\s*/g, ' '), homeLink, noFootnotes());
     }
     result = fill(result, 'homeParagraph' + String(number), text);
   }

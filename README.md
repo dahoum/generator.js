@@ -440,6 +440,24 @@ Supported: `#`–`######` headings, `-`/`*` and `1.` lists, `_em_`/`*em*`,
 resolved), bare `https://` URLs, `![caption](images/…)` on its own line (the caption is shown below the image in
 `<p class="article-caption">`), `>` quotes, and inline HTML. Every non-empty line is its own paragraph.
 
+### Drop caps
+
+A paragraph whose first letter stands in two underscores begins with a drop cap, a large first letter:
+
+```
+__W__hile some are still asleep, …
+```
+
+becomes
+
+```html
+<p class="drop-cap">While some are still asleep, …</p>
+```
+
+The site's CSS draws the letter, with `.drop-cap::first-letter`. The underscores count for a drop cap only around one
+single letter at the beginning of a paragraph, also in a quote; `__two words__` is bold, as everywhere. The home page
+fields and `{{latest:…}}` show the letter as plain text. (Since version 2.4.0.)
+
 ### Quotes
 
 Consecutive lines that begin with `>` are one quote, a `<blockquote>`. (Since version 2.2.0: before, such a line was
