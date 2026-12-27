@@ -2,6 +2,14 @@
 
 The changelog of Claude: what Claude changed in generator.js, newest first.
 
+## 27 December 2026: two hyphens are an em dash (2.6.0)
+
+An author who writes on a phone types two hyphens for an em dash. Before, the page showed them as typed: GitHub's Markdown has no such rule, and the renderer of generator.js had none either.
+
+Claude added `withEmDashes`, one function with one pattern (`TWO_HYPHENS`): two hyphens that stand alone, with a space or the edge of a line on each side, become an em dash, and the spaces stay as typed. The function is called where a text is read, not where it is rendered: for the body of an article, for a section file, and for the fields `title`, `authors`, `caption`, `c` and `category`. So the page, its `<title>`, the link previews and every list show the same text. Code, HTML comments, HTML tags, link targets, paths, options such as `--all`, longer runs of hyphens and lines without a word stay as written, and a backslash, `\--`, keeps two hyphens. The addresses of the pages do not change, because they come from the folders and the file names.
+
+The new tests are in `qa/unit/em-dash.test.js`: the function alone, every kind of block of an article, and a single-language and a multilingual site built end to end.
+
 ## 6 December 2026: qa/qa.js, the runner of the quality checks (1.7.0)
 
 Thomas asked on 6 December 2026, 17:29: "make qa/qa.js the runner of qa to only print help. make qa.js --all to only run on my mac and test safari and chrome there, make qa.js --partial what you run and what is run before each build if this qa fails the build is aborted. it should not run heavy stuff but critical". At 17:34 he added: "--all includes ts checker run as npx wo installation which checks the jsdocs vs the code, can you add it".
