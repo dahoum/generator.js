@@ -98,6 +98,23 @@ const INLINE_TOKENS =
 const DROP_CAP = /^__(\p{L})__/u;
 
 /**
+ * Two hyphens that stand alone, with a space or the edge of a line on each side, for an em dash: `Star Wars -- in a
+ * world`; with a backslash before them, they stay two hyphens. Not before an option, `npm test -- --all`. The first
+ * group is the text in which hyphens stay as written, in this order: a block of code between ```, a `code` span, an HTML
+ * comment, an element that holds code or CSS, any other HTML tag, the target of a link or an image, and a line without a
+ * word, such as `--` or `| -- | -- |`. A code span and a tag may go on in the next line, but not after an empty line.
+ * @type {RegExp}
+ */
+const TWO_HYPHENS =
+  /(```[\s\S]*?```|`(?:(?!\n\s*\n)[^`])+`|<!--[\s\S]*?-->|<(pre|code|script|style)\b[\s\S]*?<\/\2>|<\/?[a-z](?:(?!\n\s*\n)[^>])*>|\]\([^)\n]+\)|^[ \t>|:-]+$)|(?<!\S)(\\?)--(?!\S|[^\S\n]+--?[a-z])/gim;
+
+/**
+ * The frontmatter fields that a page shows as text. The other fields are paths, dates, numbers and settings.
+ * @type {Array<string>}
+ */
+const TEXT_FIELDS = ['title', 'authors', 'caption', 'c', 'category'];
+
+/**
  * A footnote definition on a line of its own: `[^name]: text`. The name is made
  * of letters, digits, `_` and `-`, the same as in a reference.
  * @type {RegExp}
@@ -1082,6 +1099,35 @@ function copyDirectory(source, destination, stripMetadata, stats) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Write two hyphens that stand alone, as in `Star Wars -- in a world`, as an em dash, and `\--` as two hyphens (see
+ * `TWO_HYPHENS`). Every text goes through this function once, where it is read, so that all pages show it in one form.
+ *
+ * @param {string} text - Markdown, or the text of a frontmatter field, with `\n` line ends.
+ * @returns {string} The text with em dashes.
+ */
+function withEmDashes(text) {
+  /**
+   * What stands in the text for one match of `TWO_HYPHENS`.
+   *
+   * @param {string} match - The whole match.
+   * @param {(string|undefined)} literal - Text in which hyphens stay as written.
+   * @param {(string|undefined)} element - Name of an HTML element that holds code or CSS.
+   * @param {(string|undefined)} backslash - The backslash before two hyphens, or an empty string.
+   * @returns {string} The text as written, two hyphens or an em dash.
+   */
+  function dash(match, literal, element, backslash) {
+    if (literal !== undefined) {
+      return literal;
+    }
+    if (backslash !== '') {
+      return '--';
+    }
+    return '—';
+  }
+  return text.replace(TWO_HYPHENS, dash);
+}
+
+/**
  * Apply emphasis: `__strong__`, `**strong**`, `_em_` and `*em*`. Underscores
  * only count at word boundaries, so snake_case words are left alone.
  *
@@ -1515,7 +1561,7 @@ function renderMarkdown(markdown, outputDir, articleDir) {
  * Parse `key: value` lines of a frontmatter block.
  *
  * @param {string} block - Lines between the `---` markers.
- * @returns {Object<string, string>} Field values, trimmed.
+ * @returns {Object<string, string>} Field values, trimmed; the fields that are text with em dashes.
  */
 function parseFrontmatter(block) {
   const fields = Object.create(null);
@@ -1523,6 +1569,11 @@ function parseFrontmatter(block) {
     const match = line.match(/^(\w+):\s*(.*)/);
     if (match !== null) {
       fields[match[1]] = match[2].trim();
+    }
+  }
+  for (const name of TEXT_FIELDS) {
+    if (name in fields) {
+      fields[name] = withEmDashes(fields[name]);
     }
   }
   return fields;
@@ -2593,7 +2644,7 @@ function parseArticleSource(source, filePath, defaultCategory) {
 
   let body = '';
   if (match[2] !== undefined) {
-    body = match[2].trim();
+    body = withEmDashes(match[2].trim());
   }
 
   return {
@@ -3648,7 +3699,7 @@ function sectionText(source) {
     return '';
   }
   const paragraphs = [];
-  for (const paragraph of withoutQuoteMarks(match[1]).split(/\n\s*\n/)) {
+  for (const paragraph of withoutQuoteMarks(withEmDashes(match[1])).split(/\n\s*\n/)) {
     const text = paragraph.trim();
     if (text !== '') {
       paragraphs.push('<p class="section-text">' + inline(text.replace(/\s*\n\s*/g, ' '), keepHref, noFootnotes()) + '</p>');
@@ -3681,7 +3732,7 @@ function parseTranslationSource(source, filePath, lang) {
   }
   let body = '';
   if (match[2] !== undefined) {
-    body = match[2].trim();
+    body = withEmDashes(match[2].trim());
   }
   return {
     article: {
@@ -5640,6 +5691,7 @@ module.exports = {
   fill: fill,
   fillArticleTemplate: fillArticleTemplate,
   withCopyrightNote: withCopyrightNote,
+  withEmDashes: withEmDashes,
   withoutQuoteMarks: withoutQuoteMarks,
   fillDateFields: fillDateFields,
   fillDatedLists: fillDatedLists,

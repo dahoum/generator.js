@@ -440,6 +440,22 @@ Supported: `#`–`######` headings, `-`/`*` and `1.` lists, `_em_`/`*em*`,
 resolved), bare `https://` URLs, `![caption](images/…)` on its own line (the caption is shown below the image in
 `<p class="article-caption">`), `>` quotes, and inline HTML. Every non-empty line is its own paragraph.
 
+### Em dashes
+
+Two hyphens that stand alone between words are an em dash: `Star Wars -- in a world` becomes `Star Wars — in a world`,
+with the spaces as typed. (Since version 2.6.0.)
+
+- The two hyphens stand alone when a space, or the beginning or the end of the line, is on each side of them.
+  `word--word` and `--all` stay as written, and so do two hyphens before an option (`npm test -- --all`).
+- The rule holds for the whole text of an article and of a section file, and for `title:`, `authors:`, `caption:`, `c:`
+  and `category:` in the frontmatter, so a title is the same on its page, in `<title>`, in the link previews and in every
+  list. The addresses of the pages come from the folders and the file names, and do not change. Templates and the texts
+  of `templates/texts/` stay as written.
+- These stay as written: code between `` ` `` or between lines of ```` ``` ````, `<pre>`, `<code>`, `<script>` and
+  `<style>`, HTML comments, HTML tags with their attributes, link targets, three or more hyphens, and lines without a
+  word (`---`, `| -- | -- |`).
+- A backslash keeps the two hyphens: `one \-- two` shows `one -- two`.
+
 ### Drop caps
 
 A paragraph whose first letter stands in two underscores begins with a drop cap, a large first letter:
