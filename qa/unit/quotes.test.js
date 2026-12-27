@@ -58,20 +58,50 @@ function built(root, relative) {
 }
 
 /**
- * Consecutive lines are one quote, and each of them is a paragraph; a line with `>` alone does not end it.
+ * Consecutive lines are one quote and one paragraph; a line with `>` alone begins the next paragraph.
  *
  * @returns {void}
  */
 function consecutiveLines() {
   assert.strictEqual(render('> One line'), quote(['<p>One line</p>']));
-  assert.strictEqual(render('> First\n> Second'), quote(['<p>First</p>', '<p>Second</p>']));
+  assert.strictEqual(render('> First\n> Second'), quote(['<p>First<br>Second</p>']));
   assert.strictEqual(
     render('> First line\n>\n> Second line with **bold**'),
     '<blockquote>\n<p>First line</p>\n<p>Second line with <strong>bold</strong></p>\n</blockquote>'
   );
   assert.strictEqual(render('>\n> \n> Text\n>   \n>'), quote(['<p>Text</p>']));
 }
-test('consecutive > lines are one blockquote with a paragraph per line', consecutiveLines);
+test('consecutive > lines are one blockquote and one paragraph', consecutiveLines);
+
+/**
+ * A quote of two blocks, its text and its source: the lines of a block stay together, on GitHub with two spaces at
+ * their end, and the empty lines between the blocks count as one.
+ *
+ * @returns {void}
+ */
+function twoBlocks() {
+  const expected = quote(['<p>One<br>two<br>three</p>', '<p>Jane Doe<br><em>The Book</em></p>']);
+  assert.strictEqual(render('> One  \n> two  \n> three\n>\n> Jane Doe  \n> _The Book_'), expected);
+  assert.strictEqual(render('> One\n> two\n> three\n>\n> \n>\n> Jane Doe\n> _The Book_'), expected);
+  assert.strictEqual(render('> __O__ne\n> two'), quote(['<p class="drop-cap">One<br>two</p>']));
+}
+test('a quote has blocks of lines, with an empty > line between them', twoBlocks);
+
+/**
+ * Only lines of text are joined: not a heading, a list item, an image or a quote in the quote, nor the text after them.
+ *
+ * @returns {void}
+ */
+function onlyTextIsJoined() {
+  assert.strictEqual(
+    render('> ## Title\n> a\n> b\n> - one\n> c\n> ![](images/d.jpg)\n> e\n> > f\n> > g\n> h'),
+    quote([
+      '<h2>Title</h2>', '<p>a<br>b</p>', '<ul>', '<li>one</li>', '</ul>', '<p>c</p>',
+      '<p><img src="article/images/d.jpg" alt="" class="article-inline-image"></p>', '<p>e</p>', quote(['<p>f<br>g</p>']), '<p>h</p>',
+    ])
+  );
+}
+test('only lines of text are joined in a quote', onlyTextIsJoined);
 
 /**
  * The space after `>` is optional, spaces and tabs before it are ignored, and so are Windows line ends.
@@ -79,7 +109,7 @@ test('consecutive > lines are one blockquote with a paragraph per line', consecu
  * @returns {void}
  */
 function markForms() {
-  const expected = quote(['<p>a</p>', '<p>b</p>', '<p>c</p>', '<p>d</p>']);
+  const expected = quote(['<p>a<br>b<br>c<br>d</p>']);
   assert.strictEqual(render('> a\n>b\n   > c\n\t>\td  '), expected);
   assert.strictEqual(render('> a\r\n>b\r\n>    c\r\n> d\r\n'), expected);
 }
@@ -139,7 +169,7 @@ function inlineMarkdown() {
     'A <b>bold</b> word &amp; "quotes", 3 > 2',
   ];
   assert.strictEqual(
-    render('> ' + lines.join('\n> ')),
+    render('> ' + lines.join('\n>\n> ')),
     quote([
       '<p><strong>bold</strong> <strong>strong</strong> <em>em</em> <em>it</em> and snake_case_word</p>',
       '<p><code>a &gt; b &lt;c&gt; &amp; d</code></p>',
@@ -148,7 +178,7 @@ function inlineMarkdown() {
       '<p>A <b>bold</b> word &amp; "quotes", 3 > 2</p>',
     ])
   );
-  assert.strictEqual(render('> ' + lines.join('\n> ')), quote([render(lines.join('\n'))]));
+  assert.strictEqual(render('> ' + lines.join('\n>\n> ')), quote([render(lines.join('\n'))]));
 }
 test('inline Markdown works in a quote as in a paragraph', inlineMarkdown);
 

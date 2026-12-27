@@ -478,8 +478,11 @@ becomes
 </blockquote>
 ```
 
-- `> text`, `>text` and spaces before the `>` are the same. Every quoted line is a paragraph of its own, as
-  everywhere; a line with `>` alone is an empty line inside the quote, and does not end it.
+- `> text`, `>text` and spaces before the `>` are the same. A quote consists of blocks, for example its text and its
+  source. The lines of a block follow each other directly and are one paragraph, with a `<br>` between the lines; a
+  line with `>` alone is the distance between two blocks, and does not end the quote. The distance is the site's CSS
+  (`blockquote p + p`). Two spaces at the end of a line show the same lines on GitHub. (Since version 2.5.0: before,
+  every quoted line was a paragraph of its own.)
 - An empty line, or a line without `>`, ends the quote: two quotes with an empty line between them are two
   `<blockquote>`.
 - The text of a quote is Markdown like the text of the article: emphasis, code, links, footnotes, headings, lists and
