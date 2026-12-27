@@ -1286,6 +1286,40 @@ function closeList(state) {
 }
 
 /**
+ * Whether a line of a quote is a line of text: not empty, not a heading, a list item or an image, and not a quote in
+ * the quote.
+ *
+ * @param {string} line - A line of a quote, trimmed and without its `>`.
+ * @returns {boolean} True for a line of text.
+ */
+function isQuoteText(line) {
+  return !line.startsWith('>') && isParagraphLine(line);
+}
+
+/**
+ * Join the lines of text of a quote that follow each other directly into one line, with a `<br>` between them: they
+ * are one paragraph. An empty line of the quote (`>` alone) begins the next paragraph.
+ *
+ * @param {Array<string>} lines - The lines of a quote, without their `>`.
+ * @returns {Array<string>} The lines, each paragraph on one line.
+ */
+function joinQuoteLines(lines) {
+  const joined = [];
+  let afterText = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const isText = isQuoteText(trimmed);
+    if (isText && afterText) {
+      joined.push(joined.pop() + '<br>' + trimmed);
+    } else {
+      joined.push(trimmed);
+    }
+    afterText = isText;
+  }
+  return joined;
+}
+
+/**
  * Close the open quote, if any: its lines are rendered as blocks of their own,
  * inside a `<blockquote>`. A quote without content leaves nothing.
  *
@@ -1295,7 +1329,7 @@ function closeList(state) {
  */
 function closeQuote(state, context) {
   if (state.openQuote.length > 0) {
-    const content = renderBlocks(state.openQuote, context);
+    const content = renderBlocks(joinQuoteLines(state.openQuote), context);
     if (content !== '') {
       state.html.push('<blockquote>\n' + content + '\n</blockquote>');
     }
