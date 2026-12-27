@@ -57,6 +57,7 @@ function articleIn(root, changes) {
       image: '',
       card: '',
       caption: '',
+      background: false,
       copyright: '',
       lang: '',
       order: null,
