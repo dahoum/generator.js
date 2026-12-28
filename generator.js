@@ -1366,8 +1366,43 @@ function joinQuoteLines(lines) {
 }
 
 /**
- * Close the open quote, if any: its lines are rendered as blocks of their own,
- * inside a `<blockquote>`. A quote without content leaves nothing.
+ * Whether a line of a quote names its author: written with `>>`, two marks that
+ * touch. With a space between them, `> >`, the line is a quote in the quote.
+ *
+ * @param {string} line - A line of a quote, without its first `>`.
+ * @returns {boolean} True for the line of the author.
+ */
+function isQuoteAuthor(line) {
+  return /^>\s*[^>\s]/.test(line);
+}
+
+/**
+ * Render the lines of a quote: its text as blocks of their own, and each author
+ * line as a paragraph `quote-author`, above or below the text, as written.
+ *
+ * @param {Array<string>} lines - The lines of the quote, each without its first `>`.
+ * @param {BlockContext} context - The page the quote belongs to.
+ * @returns {string} HTML, or an empty string when the quote has no content.
+ */
+function renderQuote(lines, context) {
+  const parts = [];
+  let text = [];
+  for (const line of lines) {
+    if (isQuoteAuthor(line)) {
+      parts.push(renderBlocks(joinQuoteLines(text), context));
+      parts.push('<p class="quote-author">' + inline(line.substring(1).trim(), context.linkHref, context.footnotes) + '</p>');
+      text = [];
+    } else {
+      text.push(line);
+    }
+  }
+  parts.push(renderBlocks(joinQuoteLines(text), context));
+  return parts.filter(Boolean).join('\n');
+}
+
+/**
+ * Close the open quote, if any: its lines are rendered inside a `<blockquote>`.
+ * A quote without content leaves nothing.
  *
  * @param {BlockState} state - Rendering state.
  * @param {BlockContext} context - The page the quote belongs to.
@@ -1375,7 +1410,7 @@ function joinQuoteLines(lines) {
  */
 function closeQuote(state, context) {
   if (state.openQuote.length > 0) {
-    const content = renderBlocks(joinQuoteLines(state.openQuote), context);
+    const content = renderQuote(state.openQuote, context);
     if (content !== '') {
       state.html.push('<blockquote>\n' + content + '\n</blockquote>');
     }

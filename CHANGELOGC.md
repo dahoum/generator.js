@@ -2,6 +2,12 @@
 
 The changelog of Claude: what Claude changed in generator.js, newest first.
 
+## 28 December 2026: the author of a quote (2.7.0)
+
+A quote had no place for its author: the last paragraph could be the author or simply the next paragraph of the text. Now `>> Name` says it, above or below the text, and a quote without `>>` has no author.
+
+Claude added `isQuoteAuthor` and `renderQuote`. The author is a paragraph with the class `quote-author`, and its text is Markdown. The two marks touch; `> >`, with a space, stays a quote in the quote. The tests are in `qa/unit/quotes.test.js`.
+
 ## 27 December 2026: two hyphens are an em dash (2.6.0)
 
 An author who writes on a phone types two hyphens for an em dash. Before, the page showed them as typed: GitHub's Markdown has no such rule, and the renderer of generator.js had none either.
