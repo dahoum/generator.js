@@ -499,6 +499,9 @@ becomes
   line with `>` alone is the distance between two blocks, and does not end the quote. The distance is the site's CSS
   (`blockquote p + p`). Two spaces at the end of a line show the same lines on GitHub. (Since version 2.5.0: before,
   every quoted line was a paragraph of its own.)
+- `>> Name` is the author or the source of the quote, above or below its text: `<p class="quote-author">Name</p>`. The
+  two marks touch. A quote without such a line has no author. (Since version 2.7.0: before, `>>` was a quote in the
+  quote.)
 - An empty line, or a line without `>`, ends the quote: two quotes with an empty line between them are two
   `<blockquote>`.
 - The text of a quote is Markdown like the text of the article: emphasis, code, links, footnotes, headings, lists and
@@ -506,7 +509,7 @@ becomes
 - A quote without text (only `>`) leaves nothing on the page.
 - `>` is a quote only at the beginning of a line; anywhere else, also after the `-` of a list item, it stays as
   written. A line that is to begin with the character itself is written `&gt; text`.
-- The `<blockquote>` has no class and no style: the site styles `blockquote` in its own CSS.
+- The `<blockquote>` has no class and no style: the site styles `blockquote` and `.quote-author` in its own CSS.
 - Home page paragraphs and section introductions are plain paragraphs: they show the text of a quote without the `>`.
 
 ### Footnotes

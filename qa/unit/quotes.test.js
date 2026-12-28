@@ -206,19 +206,59 @@ function blocksInQuote() {
 test('headings, lists and images work in a quote', blocksInQuote);
 
 /**
- * A quote in a quote, with and without spaces between the marks.
+ * A quote in a quote has a space between its marks; marks that touch, `>>`, name the author, also of the inner quote.
  *
  * @returns {void}
  */
 function nestedQuotes() {
   assert.strictEqual(render('> > inner'), quote([quote(['<p>inner</p>'])]));
-  assert.strictEqual(render('>>inner'), quote([quote(['<p>inner</p>'])]));
+  assert.strictEqual(render('> > > inner'), quote([quote([quote(['<p>inner</p>'])])]));
   assert.strictEqual(
     render('> a\n> > b\n> >> c\n> >\n> d\ne'),
-    [quote(['<p>a</p>', quote(['<p>b</p>', quote(['<p>c</p>'])]), '<p>d</p>']), '<p>e</p>'].join('\n')
+    [quote(['<p>a</p>', quote(['<p>b</p>', '<p class="quote-author">c</p>']), '<p>d</p>']), '<p>e</p>'].join('\n')
   );
 }
 test('> > is a quote in a quote', nestedQuotes);
+
+/**
+ * The author stands below the text, above it, or between two parts of it.
+ *
+ * @returns {void}
+ */
+function authorOfQuote() {
+  const author = '<p class="quote-author">Leslie Lamport</p>';
+  assert.strictEqual(render('> Text.\n>> Leslie Lamport'), quote(['<p>Text.</p>', author]));
+  assert.strictEqual(render('>> Leslie Lamport\n> Text.'), quote([author, '<p>Text.</p>']));
+  assert.strictEqual(render('> One.\n>> Leslie Lamport\n> Two.'), quote(['<p>One.</p>', author, '<p>Two.</p>']));
+  assert.strictEqual(render('> Text.\n>\n  >>Leslie Lamport  '), quote(['<p>Text.</p>', author]));
+}
+
+test('>> is the author of a quote, above or below its text', authorOfQuote);
+
+/**
+ * Two paragraphs are text, both of them, as long as none begins with `>>`.
+ *
+ * @returns {void}
+ */
+function quoteWithoutAuthor() {
+  assert.strictEqual(render('> One.\n>\n> Two.'), quote(['<p>One.</p>', '<p>Two.</p>']));
+}
+
+test('a quote without >> has no author', quoteWithoutAuthor);
+
+/**
+ * The author is Markdown; a quote may consist of its author alone; `>>` without a name is no author.
+ *
+ * @returns {void}
+ */
+function authorForms() {
+  assert.strictEqual(render('> Text.\n>> [Name](https://example.com), *Book*'), quote(['<p>Text.</p>', '<p class="quote-author"><a href="https://example.com">Name</a>, <em>Book</em></p>']));
+  assert.strictEqual(render('>> Name'), quote(['<p class="quote-author">Name</p>']));
+  assert.strictEqual(render('> Text.\n>>'), quote(['<p>Text.</p>']));
+  assert.strictEqual(render('> Text.\n>>> Deep'), quote(['<p>Text.</p>', '<blockquote>', '<p class="quote-author">Deep</p>', '</blockquote>']));
+}
+
+test('the author is Markdown, and >> alone is no author', authorForms);
 
 /**
  * A quote without text leaves nothing, also as a quote in a quote; the text around it stays.
