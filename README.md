@@ -41,23 +41,49 @@ Frontmatter:
 
 ```
 ---
+draft:  
+preview:  
+publish: true  
 category: Renewable Energy   # default: the section folder (see below)
 title: The Grid              # required
 authors: Jane Doe
 image: images/1.jpeg         # hero image and og:image
+card: images/card.png        # image of the link previews instead of image: (see below)
 caption: Caption of the image, its alt text and og:description
+background: true              # the title stands on a background of its own (see below)
+c: © Jane Doe                # copyright note, at the end of the article
 lang: de                     # default: defaultLang
 order: 1                     # position in the table of contents (lowest first); otherwise sorted by folder name
 toc: false                   # hide from the table of contents
-draft: true                  # do not publish
 updated: 2026-12-08          # the day the article was last corrected, yyyy-mm-dd (see Dated content)
 ---
 ```
+
+The first three lines choose the publication state of the article (see [Draft, preview, publish](#draft-preview-publish)).
+Each of them ends in two spaces, so that GitHub shows the three lines one under the other.
 
 `caption:` is the caption of the image, below it in `<p class="article-caption">`, and also its `alt` text and the
 description of the page for link previews (`og:description`). The field was named `explanation:` before version
 1.14.0: an article that still has `explanation:` stops the build with an error that names the file and says to write
 `caption:` instead.
+
+`background: true` puts the title on a background of its own, for a title image on which the title is hard to read.
+The template says where: `{{background}}` in `article.html` becomes the CSS class `title-background`, for example in
+`<header class="article-hero-wrapper {{background}}">`, and the site's CSS draws the background. Without the field, or
+with any other value, `{{background}}` is empty. (Since version 2.3.0.)
+
+`c:` is the copyright note of the article, for example of its title image. The article ends with it, after the
+last element of the body (the last paragraph, list, heading or quote, and the footnotes if there are any), in
+`<p class="article-copyright">`. The note is plain text: no Markdown and no links; `&`, `<`, `>` and `"` are escaped,
+and characters such as `©` are kept as they are. The space between the body and the note is the site's CSS
+(`.article-copyright`). An article without `c:`, or with an empty `c:`, has no note. A section file does not show
+`c:`. (Since version 2.1.0.)
+
+`card:` is the image that link previews show (`og:image` and `twitter:image`, with `og:image:width` and
+`og:image:height`) in place of `image:`, for example the hero image with the title on it, made for Facebook and
+LinkedIn (1200x630 px). The page itself still shows `image:`. Without `card:`, the previews show `image:`; an
+article with neither has no image tags. The card goes in the `images/` folder of the article like every image, and
+the build warns when it is smaller than 1200x627 px or cannot be read. (Since version 1.15.0.)
 
 The category is the heading of the article in the table of contents. An article
 without `category:` takes its section, the first folder below `content/`, as its
@@ -150,18 +176,75 @@ content/updates/2026/12/06/weekly-update/README.md   →   public/updates/2026/1
 An article with the category `Home`, from `category: Home` or from the folder `home`, fills `{{homeTitle}}`, `{{homeImage}}` and
 `{{homeParagraph1}}` … `{{homeParagraph4}}` in `index.html`.
 
+### Draft, preview, publish
+
+Every article carries its publication state in its frontmatter, in three lines, one under the other and in this order;
+only the chosen one says `true`, the other two stand empty:
+
+```
+draft:  
+preview:  
+publish: true  
+```
+
+Each line ends in two spaces, so that GitHub shows the three lines one under the other and not as one line; the
+generator reads a line with the two spaces, and an empty value is no state, as if the line were not there.
+
+- `draft: true`: the article is not built at all.
+- `preview: true`: the page is built at its normal address, and whoever knows the address can open it, but nothing
+  names it: not the table of contents (`{{categories}}`), not a list of sections (`{{sections:…}}`), not a list of
+  dated articles (`{{dated:…}}`), not the newest dated article (`{{latest:…}}`), not the home page, not a
+  `{{link:…}}` (it stays unfilled, and the build warns, as for a missing translation), not the language switch and not the alternate links of a published translation. The page carries
+  `<meta name="robots" content="noindex, nofollow">` right after `<head>`, so that search engines neither index it nor
+  follow its links. At the end of every build, the generator prints the address of every preview page, one per line:
+
+  ```
+  2 preview page(s), listed nowhere and not indexed:
+  https://example.com/renewable-energy/the-grid.html
+  https://example.com/english/renewable-energy/storage.html
+  ```
+
+- `publish: true`: the article is published with everything: the lists, the home page, the link previews and the
+  search engines.
+
+An article without any of the three is a draft, and is not built: an article is published only when it says so. The
+build warns about it and names the file. An article is published only when `publish: true` stands alone; when an
+article says `true` more than once, the least public state counts: `draft: true` wins over `preview: true`, which wins
+over `publish: true`. So an article with all three `true` is a draft, and one with `preview: true` and `publish: true`
+is a preview. The build warns about every such article and names the file. Only `true` sets a state: `yes`, `True` or
+any other value is the same as an empty one. (Since version 2.0.0: before, an article without `draft: true` was
+published.)
+
+The state is a field of articles only:
+
+- The home article (`category: Home` or the folder `home`, and `home: true` in a multilingual site) carries a state too.
+  A home article with `preview: true` does not fill the home page. In a single-language site it is built at its own
+  address, as every preview; in a multilingual site a home article has no page of its own, so the build skips it and
+  warns, and the home page of that language is built without it.
+- The section name files of a multilingual site (`de-erneuerbare-energie.md`) are not articles and need no state: a
+  section is shown when it has a published article in the language of the page.
+- A Markdown file without a language prefix in a multilingual site is a note, and is skipped as before.
+- Template pages (see [Template pages](#template-pages)) are no articles, and are built as before.
+- On an encrypted site, a preview page is encrypted like every other page; the visible page around it carries
+  `noindex` as every encrypted page does, and the encrypted page inside carries the robots line of the preview.
+
+The generator writes no sitemap and no feed; a site that adds one takes the published articles, `articles` of the
+result of `generateSite` without those with `preview: true`. The result also holds `previews`, the addresses of the
+preview pages.
+
 ## Templates
 
 | Placeholder | |
 |---|---|
-| `{{title}}`, `{{authors}}`, `{{caption}}`, `{{image}}`, `{{content}}` | article fields (template lines for empty optional fields are removed: `<p class="article-caption">{{caption}}</p>` and the `og:description` and `twitter:description` lines when there is no `caption:`). An `article.html` that still uses `{{explanation}}`, the name before version 1.14.0, stops the build |
+| `{{background}}` | the CSS class `title-background` for an article with `background: true`, otherwise empty |
+| `{{title}}`, `{{authors}}`, `{{caption}}`, `{{image}}`, `{{content}}` | article fields; `{{content}}` ends with the copyright note of `c:`, if any (template lines for empty optional fields are removed: `<p class="article-caption">{{caption}}</p>` and the `og:description` and `twitter:description` lines when there is no `caption:`). An `article.html` that still uses `{{explanation}}`, the name before version 1.14.0, stops the build |
 | `{{date}}`, `{{dateIso}}` | the date of a dated article: as text in the language of the page (`6 December 2026`, German `6. Dezember 2026`, written by `Intl.DateTimeFormat`), and as `2026-12-06` for `<time datetime>` |
 | `{{updated}}`, `{{updatedIso}}` | the same for the `updated:` date |
 | `{{dated:section}}` | the list of the dated articles of a section (see below); in every template that is built with the page: `index.html`, `article.html` and the template pages, not in `footer.html` |
 | `{{dated:section:older}}` | the same list without the newest article (see [The newest dated article](#the-newest-dated-article)) |
 | `{{latest:section}}` | the newest dated article of a section as a preview that links to it (see [The newest dated article](#the-newest-dated-article)); in the same templates as `{{dated:section}}` |
 | `{{sections:page/section,section,…}}` | the list of the undated articles of the named sections of a page, in that order, each with a heading (see [The list of sections](#the-list-of-sections)); in `index.html`, `article.html` and the template pages, not in `footer.html` |
-| `{{ogImage}}`, `{{ogImageWidth}}`, `{{ogImageHeight}}`, `{{ogUrl}}` | social-media tags |
+| `{{ogImage}}`, `{{ogImageWidth}}`, `{{ogImageHeight}}`, `{{ogUrl}}` | social-media tags: the `card:` of the article, or its `image:` (lines removed when it has neither) |
 | `{{lang}}` | article language |
 | `{{logoHref}}` | link to the home page |
 | `{{back}}` | link to the page that lists the article: the page of its `{{sections:…}}` list, or of the `{{dated:…}}` or `{{latest:…}}` of its section, otherwise the home page (see [The Back link](#the-back-link)); in `article.html` only |
@@ -213,7 +296,7 @@ becomes
 - A section without dated articles gives an empty list.
 - The list expects dated content: when the section holds a published undated article, the build stops
   with `The list updates expects dated content; content/updates/hardware/ is undated.` A name that is no
-  section folder of the content directory stops it too. Drafts, notes and files that are not published do not count.
+  section folder of the content directory stops it too. Drafts, previews, notes and files that are not published do not count.
 
 ### The newest dated article
 
@@ -249,10 +332,10 @@ becomes
   The `alt` text is the `caption:` of the article, or its title when it has none. An article without `image:`
   has no `<img>` line.
 - The intro is the first paragraph of the article as plain text, written HTML-safe: a line of text, as the page
-  shows it (so not a heading, a list item, a line with only an image, or a footnote definition). Emphasis,
-  links, code marks, footnote references and HTML tags are removed, and the text of a link stays. After the text
-  come `&nbsp;` and `<span class="update-preview-more">&rarr;</span>`; an article without a paragraph has the
-  arrow only.
+  shows it (so not a heading, a list item, a line with only an image, or a footnote definition). A line of a quote
+  counts too, and shows without its `>`. Emphasis, links, code marks, footnote references and HTML tags are removed,
+  and the text of a link stays. After the text come `&nbsp;` and
+  `<span class="update-preview-more">&rarr;</span>`; an article without a paragraph has the arrow only.
 - `{{dated:section}}` keeps listing every dated article, the newest too, so a template that does not use
   `{{latest:section}}` does not change. `{{dated:section:older}}` is the same list without the newest article, with
   its year heading where the list starts; it is empty for a section with one article. The two go together
@@ -267,7 +350,7 @@ becomes
 - The errors are those of the list. The check runs before the build directory is touched, and names the template:
   `The list news expects dated content; content/news/ is not a section of the site. It is named in templates/index.html.`
   A name that is no section folder, a section that holds a published undated article, and a name with an
-  ending that no section has (`{{latest:updates:older}}`) stop the build. Drafts, notes and files that are not
+  ending that no section has (`{{latest:updates:older}}`) stop the build. Drafts, previews, notes and files that are not
   published do not count.
 
 ### The list of sections
@@ -303,7 +386,7 @@ becomes
   item is a section of the same page. Spaces around the items are ignored. A list that
   is not written like this, or that names a section twice, stops the build.
 - The articles of a section are in the order of `order:` of their frontmatter (lowest
-  first), then by folder name. Drafts, notes and articles with `toc: false` are left
+  first), then by folder name. Drafts, previews, notes and articles with `toc: false` are left
   out. A section without a published article has its heading and nothing under it.
 - Which templates: `index.html`, `article.html` and the template pages are read for
   lists, and the lists work in all of them. The error names the template. A list
@@ -341,6 +424,8 @@ becomes
 - `{{back}}` is filled in article pages only, like `{{title}}`. In `index.html`, in the template pages, in
   `footer.html` and in the text of an article it stays as written, and the build warns about it as an unfilled
   placeholder.
+- A preview (see [Draft, preview, publish](#draft-preview-publish)) is in no list; its Back link leads to the page that lists
+  its section.
 - An article template without `{{back}}` builds every page as before.
 - On an encrypted site the Back link is a link to a page (`.html`): the loader leaves it as it is.
 
@@ -387,7 +472,76 @@ unless `generator.yaml` names one as an exception. The log of the build counts t
 Supported: `#`–`######` headings, `-`/`*` and `1.` lists, `_em_`/`*em*`,
 `__strong__`/`**strong**`, `` `code` ``, `[links](url)` (`pdfs/…` links are
 resolved), bare `https://` URLs, `![caption](images/…)` on its own line (the caption is shown below the image in
-`<p class="article-caption">`), and inline HTML. Every non-empty line is its own paragraph.
+`<p class="article-caption">`), `>` quotes, and inline HTML. Every non-empty line is its own paragraph.
+
+### Em dashes
+
+Two hyphens that stand alone between words are an em dash: `Star Wars -- in a world` becomes `Star Wars — in a world`,
+with the spaces as typed. (Since version 2.6.0.)
+
+- The two hyphens stand alone when a space, or the beginning or the end of the line, is on each side of them.
+  `word--word` and `--all` stay as written, and so do two hyphens before an option (`npm test -- --all`).
+- The rule holds for the whole text of an article and of a section file, and for `title:`, `authors:`, `caption:`, `c:`
+  and `category:` in the frontmatter, so a title is the same on its page, in `<title>`, in the link previews and in every
+  list. The addresses of the pages come from the folders and the file names, and do not change. Templates and the texts
+  of `templates/texts/` stay as written.
+- These stay as written: code between `` ` `` or between lines of ```` ``` ````, `<pre>`, `<code>`, `<script>` and
+  `<style>`, HTML comments, HTML tags with their attributes, link targets, three or more hyphens, and lines without a
+  word (`---`, `| -- | -- |`).
+- A backslash keeps the two hyphens: `one \-- two` shows `one -- two`.
+
+### Drop caps
+
+A paragraph whose first letter stands in two underscores begins with a drop cap, a large first letter:
+
+```
+__W__hile some are still asleep, …
+```
+
+becomes
+
+```html
+<p class="drop-cap">While some are still asleep, …</p>
+```
+
+The site's CSS draws the letter, with `.drop-cap::first-letter`. The underscores count for a drop cap only around one
+single letter at the beginning of a paragraph, also in a quote; `__two words__` is bold, as everywhere. The home page
+fields and `{{latest:…}}` show the letter as plain text. (Since version 2.4.0.)
+
+### Quotes
+
+Consecutive lines that begin with `>` are one quote, a `<blockquote>`. (Since version 2.2.0: before, such a line was
+a paragraph with a visible `>`.)
+
+```
+> First line
+>
+> Second line with **bold**
+```
+
+becomes
+
+```html
+<blockquote>
+<p>First line</p>
+<p>Second line with <strong>bold</strong></p>
+</blockquote>
+```
+
+- `> text`, `>text` and spaces before the `>` are the same. A quote consists of blocks, for example its text and its
+  source. The lines of a block follow each other directly and are one paragraph, with a `<br>` between the lines; a
+  line with `>` alone is the distance between two blocks, and does not end the quote. The distance is the site's CSS
+  (`blockquote p + p`). Two spaces at the end of a line show the same lines on GitHub. (Since version 2.5.0: before,
+  every quoted line was a paragraph of its own.)
+- An empty line, or a line without `>`, ends the quote: two quotes with an empty line between them are two
+  `<blockquote>`.
+- The text of a quote is Markdown like the text of the article: emphasis, code, links, footnotes, headings, lists and
+  images work in it. `> > text` is a quote in the quote.
+- A quote without text (only `>`) leaves nothing on the page.
+- `>` is a quote only at the beginning of a line; anywhere else, also after the `-` of a list item, it stays as
+  written. A line that is to begin with the character itself is written `&gt; text`.
+- The `<blockquote>` has no class and no style: the site styles `blockquote` in its own CSS.
+- Home page paragraphs and section introductions are plain paragraphs: they show the text of a quote without the `>`.
 
 ### Footnotes
 
@@ -413,7 +567,7 @@ Brooks counted these lines.[^brooks]
   code) and references to other footnotes. When a name is defined twice, the first definition counts.
 - A reference without definition stays as written; a definition without
   reference is left out. An article without references has no footnotes section.
-- Footnotes work in the article body only: home page paragraphs and section
+- Footnotes work in the article body only, its quotes included: home page paragraphs and section
   introductions leave the syntax as text, and image captions cannot contain `]`.
 
 ## Multilingual sites
@@ -444,13 +598,15 @@ content/
     the-grid/
       de-das-netz.md              → /erneuerbare-energie/das-netz.html
       en-the-grid.md              → /english/renewable-energy/the-grid.html
+                                    (each with draft:, preview: and publish: in its frontmatter)
       images/  pdfs/              → /media/renewable-energy/the-grid/… (shared)
   home/start/
     de-start.md  en-start.md      home: true → fills the home page of that language
 ```
 
-- Article frontmatter: `title` (required), `authors`, `image`, `caption`,
-  `order`, `toc`, `draft`, and `home: true` for the home page article. No `category`
+- Article frontmatter: `draft`, `preview` and `publish` (see [Draft, preview, publish](#draft-preview-publish)),
+  `title` (required), `authors`, `image`, `card`, `caption`, `c`,
+  `order`, `toc`, and `home: true` for the home page article. No `category`
   (the sections give the headings).
 - Section files: `title` (required) and `order`. Text below the frontmatter is
   the section's introduction: on the home page it appears between the section
@@ -661,7 +817,7 @@ runner, without dependencies. `qa/qa.js` runs the checks in three ways:
 |---|---|---|
 | `node qa/qa.js` | anywhere | Nothing: it prints the help, with what the other two run, where, and how long they take. |
 | `node qa/qa.js --partial`, also `npm test` | any computer with Node 18 or newer, without the network and without a browser; Claude in the cloud; a site before each build | The fast checks, about 5 seconds: every `*.test.js` of `qa/`. These are the unit tests (`qa/unit/`), among them the encryption round trip and the check that no name, mail address or key of a recipient is published; the style check (`qa/style.test.js`); and the tests of the QA tools (`qa/tools/`, `qa/qa.test.js`). |
-| `node qa/qa.js --all`, also `npm run qa` | the Mac only, with Node 22 or newer | Every check, about 10 minutes with 8 cores or more, in this order, up to the first that fails: `--partial`, the TypeScript check, the coverage, the real browsers, the mutation run. It writes everything it prints, and the output of every check, to `Output.log` at the root of generator.js (ignored by Git): the file to upload when a check fails. |
+| `node qa/qa.js --all`, also `npm run qa` | the Mac only, with Node 22 or newer | Every check, about 10 minutes with 8 cores or more, in this order, up to the first that fails: `--partial`, the TypeScript check, the coverage, the real browsers, the mutation run. It writes everything it prints, and the output of every check, to `qa/Output.log` in generator.js itself (ignored by Git): the file to upload when a check fails, and where what there is to fix is read, as the sister folder keeps nothing. |
 
 The checks of `--all` after `--partial`:
 
@@ -697,9 +853,15 @@ The checks of `--all` after `--partial`:
   one, as many at a time as the computer has cores: about 10 minutes with 8
   cores, about an hour with 2. Survivors that cannot be detected by any test
   are listed with a reason in `qa/equivalent-mutants.js`. `--rerun` repeats only the last survivors,
-  `--lines 100-200` limits the run. Each test run has the sandbox of its mutant
-  as temporary folder and is a process group of its own, which ends at the
-  timeout as a whole.
+  `--lines 100-200` limits the run. Each test run works in the folder of its
+  mutant, inside the sister folder `generator.js-qa`, and is a process group of
+  its own, which ends at the timeout as a whole.
+
+The tests and the tools never use the temporary folder of the system. They
+work in `generator.js-qa`, the sister folder beside the repository (in the
+build of a site, beside `generator.js` in `node_modules`), and remove what they
+made file by file, then each folder once it is empty: nothing is deleted with
+what is in it (`qa/helpers/sister.js`).
 
 Once on the Mac, before the first `--all`: `safaridriver --enable` (allows
 Safari to be driven; asks for the password of the Mac), Google Chrome in
@@ -719,7 +881,7 @@ When a check fails, `qa.js` ends with exit code 1, and `&&` stops the build.
 For arguments it does not know, `qa.js` prints the help and ends with exit code
 2, so a mistyped build command stops the build too. `--partial` needs nothing
 but Node and the files of generator.js that `npm ci` installs, and the tests
-remove the temporary sites they build.
+remove the sites they build.
 
 Layout:
 
@@ -729,8 +891,9 @@ qa/
   qa.test.js            tests of the runner
   tsconfig.json         the settings of the TypeScript check
   unit/                 unit tests of generator.js, one file per area
-  helpers/              test data (hand-built JPEG/PNG files, example sites), the module loader, and a
-                        simulated browser for the loader of encrypted pages
+  helpers/              test data (hand-built JPEG/PNG files, example sites), the module loader, a
+                        simulated browser for the loader of encrypted pages, and the sister folder
+                        generator.js-qa the tests work in (sister.js)
   tools/                tokenizer, style checker, mutation operators and runner, the real browsers,
                         with their own tests
   style.test.js         runs the style checker on every .js file

@@ -16,6 +16,7 @@ const test = require('node:test');
 const generator = require('../helpers/subject.js').generator;
 const fixtures = require('../helpers/fixtures.js');
 const browsers = require('../helpers/browser.js');
+const sister = require('../helpers/sister.js');
 
 /**
  * The address of the example sites.
@@ -24,7 +25,7 @@ const browsers = require('../helpers/browser.js');
 const ORIGIN = 'https://example.com';
 
 /**
- * An article template with the logo link and the Back link, as olivaenergy/technology has them.
+ * An article template with the logo link and the Back link.
  * @type {string}
  */
 const ARTICLE = [
@@ -34,9 +35,8 @@ const ARTICLE = [
 ].join('\n');
 
 /**
- * The files of a single-language site with the content of olivaenergy/technology: two-level articles listed on
- * `capabilities.html` and `controller.html`, dated updates listed on `home.html`, a one-level article, and a dated
- * section that no page lists.
+ * The files of a single-language site: two-level articles listed on `capabilities.html` and `manual.html`, dated
+ * updates listed on `home.html`, a one-level article, and a dated section that no page lists.
  * @type {Object<string, (string|Buffer)>}
  */
 const FILES = {
@@ -45,14 +45,14 @@ const FILES = {
   'templates/article.html': ARTICLE,
   'templates/footer.html': '<footer>{{root}}</footer>',
   'templates/capabilities.html': '<html><body><ul>\n{{sections:capabilities/portal}}\n</ul></body></html>',
-  'templates/controller.html': '<html><body><ul class="home-updates-list">\n{{sections:controller/communication}}\n</ul></body></html>',
+  'templates/manual.html': '<html><body><ul class="home-updates-list">\n{{sections:manual/network}}\n</ul></body></html>',
   'templates/home.html': '<html><body>\n{{latest:updates}}\n<ul class="home-updates-list">\n{{dated:updates:older}}\n</ul></body></html>',
-  'content/capabilities/portal/flowchart-animation/README.md': '---\ntitle: Flowchart Animation\n---\nAnimated.',
-  'content/controller/communication/mqtt-client/README.md': '---\ntitle: Our MQTT Client\n---\nMQTT.',
-  'content/updates/2026/12/10/daily-update/README.md': '---\ntitle: Daily Update\n---\nToday.',
-  'content/updates/2026/12/06/weekly-update/README.md': '---\ntitle: Weekly Update\n---\nThis week.',
-  'content/news/2026/12/01/unlisted/README.md': '---\ntitle: Unlisted\n---\nNo page lists the news.',
-  'content/legal/imprint/README.md': '---\ntitle: Imprint\n---\nImprint.',
+  'content/capabilities/portal/flowchart-animation/README.md': '---\npublish: true\ntitle: Flowchart Animation\n---\nAnimated.',
+  'content/manual/network/cables/README.md': '---\npublish: true\ntitle: Cables\n---\nCables.',
+  'content/updates/2026/12/10/daily-update/README.md': '---\npublish: true\ntitle: Daily Update\n---\nToday.',
+  'content/updates/2026/12/06/weekly-update/README.md': '---\npublish: true\ntitle: Weekly Update\n---\nThis week.',
+  'content/news/2026/12/01/unlisted/README.md': '---\npublish: true\ntitle: Unlisted\n---\nNo page lists the news.',
+  'content/legal/imprint/README.md': '---\npublish: true\ntitle: Imprint\n---\nImprint.',
 };
 
 /**
@@ -124,7 +124,7 @@ function everyKindOfArticle() {
   const logger = build(root);
   assert.deepStrictEqual(logger.warnings, []);
   assert.strictEqual(backOf(built(root, 'capabilities/portal/flowchart-animation.html')), '../../capabilities.html');
-  assert.strictEqual(backOf(built(root, 'controller/communication/mqtt-client.html')), '../../controller.html');
+  assert.strictEqual(backOf(built(root, 'manual/network/cables.html')), '../../manual.html');
   assert.strictEqual(backOf(built(root, 'updates/2026/12/10/daily-update.html')), '../../../../home.html');
   // The older update is in {{dated:updates:older}}, the newest in {{latest:updates}}: both on home.html.
   assert.strictEqual(backOf(built(root, 'updates/2026/12/06/weekly-update.html')), '../../../../home.html');
@@ -138,6 +138,24 @@ function everyKindOfArticle() {
 test('{{back}}: a two-level article, a dated article, a one-level article, and a section that no page lists', everyKindOfArticle);
 
 /**
+ * A preview is in no list. Its Back link leads to the page that lists the other articles of its section, where the
+ * article will stand once it is published.
+ *
+ * @returns {void}
+ */
+function previewPages() {
+  const root = makeSite({
+    'content/capabilities/portal/login/README.md': '---\npreview: true\ntitle: Login\n---\nLogin.',
+    'content/updates/2026/12/12/next-update/README.md': '---\npreview: true\ntitle: Next Update\n---\nSoon.',
+  });
+  build(root);
+  assert.ok(!built(root, 'capabilities.html').includes('login.html'));
+  assert.strictEqual(backOf(built(root, 'capabilities/portal/login.html')), '../../capabilities.html');
+  assert.strictEqual(backOf(built(root, 'updates/2026/12/12/next-update.html')), '../../../../home.html');
+}
+test('{{back}}: a preview leads back to the page that lists its section', previewPages);
+
+/**
  * `{{dated:section}}` alone lists the dated articles too, also in index.html, and dated content directly under a page
  * leads back to the page that lists that dated content.
  *
@@ -148,10 +166,10 @@ function datedListAlone() {
     'templates/home.html': '<html><body><ul>\n{{dated:updates}}\n</ul></body></html>',
     'templates/index.html': '<html><body>{{categories}}\n<ul>\n{{dated:news}}\n</ul></body></html>',
     'templates/capabilities.html': '<html><body><ul>\n{{dated:capabilities}}\n</ul></body></html>',
-    'content/capabilities/2026/12/11/portal-release/README.md': '---\ntitle: Portal Release\n---\nReleased.',
+    'content/capabilities/2026/12/11/portal-release/README.md': '---\npublish: true\ntitle: Portal Release\n---\nReleased.',
   });
   // Dated content directly under the page capabilities, without its sections, which {{dated:capabilities}} would refuse.
-  fs.rmSync(path.join(root, 'content', 'capabilities', 'portal'), { recursive: true });
+  sister.removeByList(path.join(root, 'content', 'capabilities', 'portal'));
   const logger = build(root);
   assert.deepStrictEqual(logger.warnings, []);
   assert.strictEqual(backOf(built(root, 'updates/2026/12/06/weekly-update.html')), '../../../../home.html');
@@ -182,7 +200,7 @@ function twoPagesListTheSameSection() {
   build(root);
   assert.strictEqual(backOf(built(root, 'capabilities/portal/flowchart-animation.html')), '../../index.html');
   assert.strictEqual(backOf(built(root, 'updates/2026/12/10/daily-update.html')), '../../../../index.html');
-  assert.strictEqual(backOf(built(root, 'controller/communication/mqtt-client.html')), '../../controller.html');
+  assert.strictEqual(backOf(built(root, 'manual/network/cables.html')), '../../manual.html');
 }
 test('{{back}}: of two pages that list the same section, index.html first, then the first by file name', twoPagesListTheSameSection);
 
@@ -198,7 +216,7 @@ function listingPagesOfTemplates() {
     footer: '{{dated:footer}}',
     pages: [
       { name: 'a.html', html: '{{sections:capabilities/portal, batteries}}{{latest:updates}}{{dated:news}}' },
-      { name: 'b.html', html: '{{sections:capabilities/batteries}}{{sections:controller/communication}}{{dated:updates}}' },
+      { name: 'b.html', html: '{{sections:capabilities/batteries}}{{sections:manual/network}}{{dated:updates}}' },
     ],
   };
   assert.deepStrictEqual(
@@ -208,7 +226,7 @@ function listingPagesOfTemplates() {
       ['sections:capabilities/portal', 'a.html'],
       ['sections:capabilities/batteries', 'a.html'],
       ['dated:updates', 'a.html'],
-      ['sections:controller/communication', 'b.html'],
+      ['sections:manual/network', 'b.html'],
     ]
   );
   /**
@@ -263,15 +281,15 @@ test('listingPageOfArticle: the page that lists the article, or the home page', 
 function onlyInArticlePages() {
   const root = makeSite({
     'templates/index.html': '<html><body><a href="{{back}}">Back</a>{{categories}}</body></html>',
-    'templates/controller.html': '<html><body><a href="{{back}}">Back</a><ul>\n{{sections:controller/communication}}\n</ul></body></html>',
+    'templates/manual.html': '<html><body><a href="{{back}}">Back</a><ul>\n{{sections:manual/network}}\n</ul></body></html>',
     'templates/footer.html': '<footer>{{root}}</footer>',
   });
   const logger = build(root);
   assert.ok(built(root, 'index.html').includes('<a href="{{back}}">Back</a>'));
-  assert.ok(built(root, 'controller.html').includes('<a href="{{back}}">Back</a>'));
+  assert.ok(built(root, 'manual.html').includes('<a href="{{back}}">Back</a>'));
   assert.deepStrictEqual(logger.warnings, [
     'WARNING: Unfilled placeholder(s) {{back}} in index.html',
-    'WARNING: Unfilled placeholder(s) {{back}} in controller.html',
+    'WARNING: Unfilled placeholder(s) {{back}} in manual.html',
   ]);
 }
 test('{{back}} is filled in article pages only, and stays with a warning in index.html and the template pages', onlyInArticlePages);
@@ -282,7 +300,7 @@ test('{{back}} is filled in article pages only, and stays with a warning in inde
  * @returns {void}
  */
 function notInTheText() {
-  const root = makeSite({ 'content/legal/imprint/README.md': '---\ntitle: Imprint\n---\nWrite {{back}} in the template.' });
+  const root = makeSite({ 'content/legal/imprint/README.md': '---\npublish: true\ntitle: Imprint\n---\nWrite {{back}} in the template.' });
   const logger = build(root);
   assert.ok(built(root, 'legal/imprint.html').includes('<p>Write {{back}} in the template.</p>'));
   assert.deepStrictEqual(logger.warnings, ['WARNING: Unfilled placeholder(s) {{back}} in legal/imprint.html']);
@@ -331,10 +349,10 @@ function multilingualSite() {
     'content/updates/en-updates.md': '---\ntitle: Updates\n---\n',
     'content/energy/de-energie.md': '---\ntitle: Energie\n---\n',
     'content/energy/en-energy.md': '---\ntitle: Energy\n---\n',
-    'content/updates/2026/12/10/daily/de-taeglich.md': '---\ntitle: Täglich\n---\nHeute.',
-    'content/updates/2026/12/10/daily/en-daily.md': '---\ntitle: Daily\n---\nToday.',
-    'content/energy/grid/de-das-netz.md': '---\ntitle: Das Netz\n---\nNetz.',
-    'content/energy/grid/en-the-grid.md': '---\ntitle: The Grid\n---\nGrid.',
+    'content/updates/2026/12/10/daily/de-taeglich.md': '---\npublish: true\ntitle: Täglich\n---\nHeute.',
+    'content/updates/2026/12/10/daily/en-daily.md': '---\npublish: true\ntitle: Daily\n---\nToday.',
+    'content/energy/grid/de-das-netz.md': '---\npublish: true\ntitle: Das Netz\n---\nNetz.',
+    'content/energy/grid/en-the-grid.md': '---\npublish: true\ntitle: The Grid\n---\nGrid.',
   });
   const logger = fixtures.recordingLogger();
   generator.generateSite({ rootDir: root, siteUrl: ORIGIN, logger: logger, languages: [{ code: 'de', path: '' }, { code: 'en', path: 'english' }] });
@@ -364,7 +382,7 @@ async function encryptedSite() {
     'generator.yaml': fixtures.EXAMPLE_SETTINGS,
     'templates/article.html': fixtures.ARTICLE_TEMPLATE.replace('{{content}}', '<a class="article-back" href="{{back}}">&larr; Back</a>\n{{content}}'),
     'templates/updates.html': '<html><body><ul>\n{{dated:updates}}\n</ul></body></html>',
-    'content/updates/2026/12/10/daily-update/README.md': '---\ntitle: Daily Update\n---\nToday.',
+    'content/updates/2026/12/10/daily-update/README.md': '---\npublish: true\ntitle: Daily Update\n---\nToday.',
   });
   generator.generateSite({ rootDir: root, siteUrl: ORIGIN, logger: fixtures.recordingLogger(), environment: { GENERATOR_SECRET: fixtures.EXAMPLE_SECRET } });
   const page = 'updates/2026/12/10/daily-update.html';

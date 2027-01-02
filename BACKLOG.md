@@ -6,7 +6,7 @@ Open work on this repository, written so a later session can pick it up. An item
 
 Questions for the owner, asked one at a time (CLAUDE.md, Questions: one at a time). A question goes once it is resolved.
 
-No question is open.
+1. **How a site of plain HTML gets a page encrypted for one recipient (item 5).** A: generator.js learns to encrypt pages of a finished folder, and the rest of the folder stays as it is. B: such a site is rebuilt as a generator.js site, with templates and content. Proposed: A, the smaller change, and the site stays untouched. More questions follow, one at a time.
 
 ## Decisions
 
@@ -30,3 +30,15 @@ Noted on 6 December 2026, not asked for. `style.css` stays plain, and the images
 ## 4. The TypeScript check in strict mode
 
 Noted on 6 December 2026, not asked for. `node qa/qa.js --all` runs TypeScript with `strict` off (`qa/tsconfig.json`), and it reports no error. With `strict` on, TypeScript 7 reports 280 errors, 80 of them in generator.js: nearly all are values that may be `null` or `undefined` for TypeScript (the result of `Map#get`, of a regular expression, an option not given), which the code and the tests handle at run time, and objects that are built up field by field. Strict mode could be switched on file by file, generator.js first, with the JSDoc made exact.
+
+## 5. A page encrypted for one recipient alone
+
+Next to build. Today the whole site is encrypted with one key: every recipient opens every encrypted page, and only `index.html` stays public. Wanted: single pages, each encrypted for exactly one recipient, while the rest of the site stays public. The open question above comes first.
+
+## 6. `node qa/qa.js --all` does not run to its end on the Mac
+
+Noted on 21 December 2026.
+
+- **Google Chrome is not installed** (`/Applications/Google Chrome.app`): the browser check passes in Safari and stops there, so the mutation run after it is not reached.
+- **Safari has to be quit before the check.** A Safari that is open refuses the driver ("Safari was not launched for automation" in the log of the Mac), and the check waits 15 seconds and names only `safaridriver --enable`. The message of `startSafari` (`qa/tools/real-browsers.js`) and README.md could say so.
+- **The mutation run, started alone, was stopped** at 1506 of 3421 mutants after 19 minutes, none surviving, with the load of the Mac above 200; README.md says about 10 minutes for all of `--all`. The cause was not looked for. The full run before it left 2 mutants alive, and the test of the symbolic link, added since, kills both.

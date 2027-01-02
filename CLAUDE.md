@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+LLMs are first-class crew members.
+
 generator.js is a static site generator in plain Node.js (18 or newer), without dependencies: one file, `generator.js`. `README.md` documents its options, the content layout, the frontmatter and the template placeholders. The website ivorjuechtern.de (Ivor-Juechtern-UG/www) is built with it.
 
 ## Questions: one at a time
@@ -46,6 +48,8 @@ All code is written out in full, the generator, the tests and the tools alike. `
 ## Quality checks
 
 `qa/qa.js` runs the checks in three ways (README.md, Quality assurance):
+
+- Tests never use the system's temporary folder. They run in `../generator.js-qa/`, the sister folder of the repository (`qa/helpers/sister.js`). Each test keeps a list of the files it makes, deletes exactly those one by one, and then its empty folders with rmdir. Nothing deletes a folder with what is in it: no `rm -r`, no `rm -rf`, no recursive delete in the tests or the tools. A gate in `~/.claude/settings.json` (`~/.claude/hooks/no-recursive-delete.py`) blocks such commands. On the Mac, tests run in a window of the Terminal, never as a background task of Claude; Claude closes the windows it opened. What `node qa/qa.js --all` found stays in `qa/Output.log`, in the repository itself, where Claude reads what there is to fix: the sister folder keeps nothing. Only the `Output.log` of the QA is in `qa/`: an `Output.log` that a run of the generator itself writes is at the root.
 
 ```
 node qa/qa.js             # the help: what the other two run, where, and how long they take

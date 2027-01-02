@@ -307,7 +307,7 @@ test('footnote ids, reference counting and the empty section', buildingBlocks);
 function noFootnotesOutsideArticles() {
   const home = { title: 'H', image: '', body: 'Hi[^a]\n[^a]: Note' };
   assert.strictEqual(generator.fillHomeArticle('{{homeParagraph1}}', home, '/out', '/out/home'), 'Hi[^a] [^a]: Note');
-  assert.strictEqual(generator.sectionText('---\ntitle: S\n---\nIntro[^a]\n\n[^a]: Note'), '<p class="section-text">Intro[^a]</p>\n<p class="section-text">[^a]: Note</p>');
+  assert.strictEqual(generator.sectionText('---\npublish: true\ntitle: S\n---\nIntro[^a]\n\n[^a]: Note'), '<p class="section-text">Intro[^a]</p>\n<p class="section-text">[^a]: Note</p>');
 }
 test('home paragraphs and section texts leave footnote syntax as text', noFootnotesOutsideArticles);
 
@@ -327,7 +327,7 @@ function buildsSiteWithFootnotes() {
   }
 
   fixtures.writeFiles(root, {
-    'content/cat/c-notes/c.md': '---\ncategory: Cat\ntitle: Notes\n---\nBrooks counted lines.[^brooks] Again.[^brooks]\n\n[^brooks]: Frederick P. Brooks Jr., *The Mythical Man-Month*, [PDF](pdfs/mmm.pdf).',
+    'content/cat/c-notes/c.md': '---\npublish: true\ncategory: Cat\ntitle: Notes\n---\nBrooks counted lines.[^brooks] Again.[^brooks]\n\n[^brooks]: Frederick P. Brooks Jr., *The Mythical Man-Month*, [PDF](pdfs/mmm.pdf).',
     'content/cat/c-notes/pdfs/mmm.pdf': 'pdf',
   });
   const logger = fixtures.recordingLogger();
@@ -366,10 +366,10 @@ function buildsBilingualSiteWithFootnotes() {
     'templates/style.css': 'body{}',
     'templates/index.html': '<html lang="{{lang}}">{{languageSwitch}}{{categories}}</html>',
     'templates/article.html': '<html lang="{{lang}}"><h1>{{title}}</h1>\n{{content}}\n</html>',
-    'content/energy/de-energie.md': '---\ntitle: Energie\n---\n',
-    'content/energy/en-energy.md': '---\ntitle: Energy\n---\n',
-    'content/energy/grid/de-das-netz.md': '---\ntitle: Das Netz\n---\nDas Netz[^netz].\n\n[^netz]: Das _öffentliche_ Netz.',
-    'content/energy/grid/en-the-grid.md': '---\ntitle: The Grid\n---\nThe grid[^grid].\n\n[^grid]: The _public_ grid.',
+    'content/energy/de-energie.md': '---\npublish: true\ntitle: Energie\n---\n',
+    'content/energy/en-energy.md': '---\npublish: true\ntitle: Energy\n---\n',
+    'content/energy/grid/de-das-netz.md': '---\npublish: true\ntitle: Das Netz\n---\nDas Netz[^netz].\n\n[^netz]: Das _öffentliche_ Netz.',
+    'content/energy/grid/en-the-grid.md': '---\npublish: true\ntitle: The Grid\n---\nThe grid[^grid].\n\n[^grid]: The _public_ grid.',
   });
   const logger = fixtures.recordingLogger();
   generator.generateSite({ rootDir: root, siteUrl: 'https://example.com', logger: logger, languages: [{ code: 'de', path: '' }, { code: 'en', path: 'english' }] });

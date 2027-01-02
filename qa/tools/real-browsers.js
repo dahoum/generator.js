@@ -36,6 +36,7 @@ const path = require('node:path');
 
 const generator = require('../../generator.js');
 const fixtures = require('../helpers/fixtures.js');
+const sister = require('../helpers/sister.js');
 
 /**
  * Google Chrome on the Mac.
@@ -996,7 +997,7 @@ async function startChrome(executable) {
     }
     socket.close();
     await ended(chrome, 5000);
-    fs.rmSync(profile, { recursive: true, force: true });
+    sister.removeByList(profile);
   }
 
   await newTab('about:blank');
@@ -1071,7 +1072,7 @@ async function checkInBrowsers(browsers, print) {
     }
   } finally {
     served.server.close();
-    fs.rmSync(root, { recursive: true, force: true });
+    sister.removeByList(root);
   }
 }
 

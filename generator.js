@@ -92,6 +92,29 @@ const INLINE_TOKENS =
   /`([^`]+)`|\[\^([\w-]+)\]|\[([^\]]+)\]\(([^)]+)\)|<\/?[a-zA-Z][^>]*>|(?<![\w/"'=])(https?:\/\/[^\s<>"()]*[^\s<>"().,;:!?'])/g;
 
 /**
+ * The drop cap at the beginning of a paragraph: one letter in two underscores, `__W__hile`.
+ * @type {RegExp}
+ */
+const DROP_CAP = /^__(\p{L})__/u;
+
+/**
+ * Two hyphens that stand alone, with a space or the edge of a line on each side, for an em dash: `Star Wars -- in a
+ * world`; with a backslash before them, they stay two hyphens. Not before an option, `npm test -- --all`. The first
+ * group is the text in which hyphens stay as written, in this order: a block of code between ```, a `code` span, an HTML
+ * comment, an element that holds code or CSS, any other HTML tag, the target of a link or an image, and a line without a
+ * word, such as `--` or `| -- | -- |`. A code span and a tag may go on in the next line, but not after an empty line.
+ * @type {RegExp}
+ */
+const TWO_HYPHENS =
+  /(```[\s\S]*?```|`(?:(?!\n\s*\n)[^`])+`|<!--[\s\S]*?-->|<(pre|code|script|style)\b[\s\S]*?<\/\2>|<\/?[a-z](?:(?!\n\s*\n)[^>])*>|\]\([^)\n]+\)|^[ \t>|:-]+$)|(?<!\S)(\\?)--(?!\S|[^\S\n]+--?[a-z])/gim;
+
+/**
+ * The frontmatter fields that a page shows as text. The other fields are paths, dates, numbers and settings.
+ * @type {Array<string>}
+ */
+const TEXT_FIELDS = ['title', 'authors', 'caption', 'c', 'category'];
+
+/**
  * A footnote definition on a line of its own: `[^name]: text`. The name is made
  * of letters, digits, `_` and `-`, the same as in a reference.
  * @type {RegExp}
@@ -223,6 +246,22 @@ const EMPTY_PAGE = [
 const HEAD_START = /<head(?:\s[^>]*)?>/i;
 
 /**
+ * The three publication states of an article, from the least public to the
+ * most public: the frontmatter field of each, set to `true`, chooses it. When
+ * an article sets more than one, the first of this list counts; an article
+ * that sets none is a draft.
+ * @type {Array<string>}
+ */
+const PUBLICATION_STATES = ['draft', 'preview', 'publish'];
+
+/**
+ * The line that keeps a preview page out of search engines, and keeps them
+ * from following its links.
+ * @type {string}
+ */
+const PREVIEW_ROBOTS = '<meta name="robots" content="noindex, nofollow">';
+
+/**
  * The name of a folder that begins dated content: exactly four digits.
  * @type {RegExp}
  */
@@ -265,6 +304,21 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @typedef {Object} Footnotes
  * @property {Map<string, string>} definitions - Markdown text of each definition, by name.
  * @property {Map<string, Footnote>} referenced - The footnotes referenced so far, by name, in order of first reference.
+ */
+
+/**
+ * @typedef {Object} BlockContext
+ * @property {string} outputDir - Directory of the page in the build directory.
+ * @property {string} articleDir - Where the article's `images/` and `pdfs/` are published.
+ * @property {(target: string) => string} linkHref - Resolves the target of a `[text](target)` link.
+ * @property {Footnotes} footnotes - Footnotes of the page; references are recorded here.
+ */
+
+/**
+ * @typedef {Object} BlockState
+ * @property {Array<string>} html - The blocks rendered so far.
+ * @property {string} openList - `ul` or `ol` while a list is open, otherwise empty.
+ * @property {Array<string>} openQuote - The lines of the open quote, each without its first `>`; empty when no quote is open.
  */
 
 /**
@@ -365,7 +419,10 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @property {string} title - Article title (required frontmatter field).
  * @property {string} authors - Author line, or an empty string.
  * @property {string} image - Hero image path relative to the article folder, or an empty string.
+ * @property {string} card - Image for link previews (`card:` in the frontmatter), relative to the article folder, or an empty string; without it the previews show `image`.
  * @property {string} caption - Caption, `alt` text and description, or an empty string.
+ * @property {boolean} background - Whether the title stands on a background of its own (`background: true`), which the template draws.
+ * @property {string} copyright - The copyright note of the article (`c:` in the frontmatter), shown at the end of the article, or an empty string.
  * @property {string} lang - Language code, or an empty string for the default.
  * @property {(number|null)} order - Position in the table of contents, or null.
  * @property {boolean} toc - Whether the article is listed in the table of contents.
@@ -373,6 +430,7 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
  * @property {string} updated - The day the article was last corrected (`updated:` in the frontmatter), `yyyy-mm-dd`, or an empty string.
  * @property {string} body - Markdown body.
  * @property {string} filePath - Path of the Markdown file.
+ * @property {boolean} preview - Whether the article is a preview (`preview: true`): built at its address, listed nowhere, not indexed.
  * @property {boolean} [home] - Multilingual sites: whether the article is the home article of its language (`home: true`).
  * @property {string} [slug] - Multilingual sites: the address part of the page, from the file name (`de-das-netz.md`).
  */
@@ -380,14 +438,17 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
 /**
  * @typedef {Object} ParseResult
  * @property {(Article|null)} article - The article, or null when the file is not published.
- * @property {boolean} draft - True when the file is marked `draft: true`.
+ * @property {boolean} draft - True when the file is a draft: marked `draft: true`, or marked with none of the three states.
  * @property {string} skipReason - Why the file is not published, or an empty string.
+ * @property {Array<string>} marked - The publication states the frontmatter sets to `true`, in the order of `PUBLICATION_STATES`.
  */
 
 /**
  * @typedef {Object} ArticleCollection
- * @property {Array<Article>} articles - Publishable articles, sorted.
- * @property {Array<string>} drafts - Files marked as drafts.
+ * @property {Array<Article>} articles - Articles to build, sorted: the published ones and the previews.
+ * @property {Array<string>} drafts - Files marked `draft: true`.
+ * @property {Array<string>} unmarked - Files with none of `draft: true`, `preview: true` and `publish: true`, which are drafts.
+ * @property {Array<{file: string, marked: Array<string>}>} conflicts - Files that set more than one state to `true`.
  * @property {Array<{file: string, reason: string}>} skipped - Files that cannot be published.
  * @property {Array<PageFolder>} pages - The page folders of the content directory with their section folders.
  */
@@ -463,8 +524,9 @@ const DATED_OR_LATEST_PLACEHOLDER = /{{(dated|latest):([^{}]+)}}/g;
 
 /**
  * @typedef {Object} BuildResult
- * @property {Array<Article>} articles - Published articles.
+ * @property {Array<Article>} articles - Published articles, the previews included.
  * @property {string} outputDir - The build directory.
+ * @property {Array<string>} previews - The addresses of the preview pages, in the order they are built.
  */
 
 /**
@@ -1041,6 +1103,35 @@ function copyDirectory(source, destination, stripMetadata, stats) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Write two hyphens that stand alone, as in `Star Wars -- in a world`, as an em dash, and `\--` as two hyphens (see
+ * `TWO_HYPHENS`). Every text goes through this function once, where it is read, so that all pages show it in one form.
+ *
+ * @param {string} text - Markdown, or the text of a frontmatter field, with `\n` line ends.
+ * @returns {string} The text with em dashes.
+ */
+function withEmDashes(text) {
+  /**
+   * What stands in the text for one match of `TWO_HYPHENS`.
+   *
+   * @param {string} match - The whole match.
+   * @param {(string|undefined)} literal - Text in which hyphens stay as written.
+   * @param {(string|undefined)} element - Name of an HTML element that holds code or CSS.
+   * @param {(string|undefined)} backslash - The backslash before two hyphens, or an empty string.
+   * @returns {string} The text as written, two hyphens or an em dash.
+   */
+  function dash(match, literal, element, backslash) {
+    if (literal !== undefined) {
+      return literal;
+    }
+    if (backslash !== '') {
+      return '--';
+    }
+    return '—';
+  }
+  return text.replace(TWO_HYPHENS, dash);
+}
+
+/**
  * Apply emphasis: `__strong__`, `**strong**`, `_em_` and `*em*`. Underscores
  * only count at word boundaries, so snake_case words are left alone.
  *
@@ -1076,8 +1167,20 @@ function noFootnotes() {
 }
 
 /**
- * Collect the footnote definitions of an article. When a name is defined
- * twice, the first definition counts.
+ * Take the marks of quotes (`>`, and `> >` of a quote in a quote) away from the
+ * beginning of every line. The text of the quotes stays, and so does every
+ * other `>`.
+ *
+ * @param {string} text - Markdown, with `\n` line ends.
+ * @returns {string} The text without the marks.
+ */
+function withoutQuoteMarks(text) {
+  return text.replace(/(^|\n)[^\S\n]*(?:>[^\S\n]*)+/g, '$1');
+}
+
+/**
+ * Collect the footnote definitions of an article, also those inside a quote.
+ * When a name is defined twice, the first definition counts.
  *
  * @param {Array<string>} lines - Lines of the article body.
  * @returns {Map<string, string>} Markdown text of each definition, by name.
@@ -1085,7 +1188,7 @@ function noFootnotes() {
 function collectFootnoteDefinitions(lines) {
   const definitions = new Map();
   for (const line of lines) {
-    const definition = line.trim().match(FOOTNOTE_DEFINITION);
+    const definition = withoutQuoteMarks(line).trim().match(FOOTNOTE_DEFINITION);
     if (definition !== null && !definitions.has(definition[1])) {
       definitions.set(definition[1], definition[2]);
     }
@@ -1222,13 +1325,65 @@ function inline(text, linkHref, footnotes) {
 /**
  * Close the open list, if any.
  *
- * @param {{html: Array<string>, openList: string}} state - Rendering state; `openList` is `ul`, `ol` or empty.
+ * @param {BlockState} state - Rendering state.
  * @returns {void}
  */
 function closeList(state) {
   if (state.openList !== '') {
     state.html.push('</' + state.openList + '>');
     state.openList = '';
+  }
+}
+
+/**
+ * Whether a line of a quote is a line of text: not empty, not a heading, a list item or an image, and not a quote in
+ * the quote.
+ *
+ * @param {string} line - A line of a quote, trimmed and without its `>`.
+ * @returns {boolean} True for a line of text.
+ */
+function isQuoteText(line) {
+  return !line.startsWith('>') && isParagraphLine(line);
+}
+
+/**
+ * Join the lines of text of a quote that follow each other directly into one line, with a `<br>` between them: they
+ * are one paragraph. An empty line of the quote (`>` alone) begins the next paragraph.
+ *
+ * @param {Array<string>} lines - The lines of a quote, without their `>`.
+ * @returns {Array<string>} The lines, each paragraph on one line.
+ */
+function joinQuoteLines(lines) {
+  const joined = [];
+  let afterText = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const isText = isQuoteText(trimmed);
+    if (isText && afterText) {
+      joined.push(joined.pop() + '<br>' + trimmed);
+    } else {
+      joined.push(trimmed);
+    }
+    afterText = isText;
+  }
+  return joined;
+}
+
+/**
+ * Close the open quote, if any: its lines are rendered as blocks of their own,
+ * inside a `<blockquote>`. A quote without content leaves nothing.
+ *
+ * @param {BlockState} state - Rendering state.
+ * @param {BlockContext} context - The page the quote belongs to.
+ * @returns {void}
+ */
+function closeQuote(state, context) {
+  if (state.openQuote.length > 0) {
+    const content = renderBlocks(joinQuoteLines(state.openQuote), context);
+    if (content !== '') {
+      state.html.push('<blockquote>\n' + content + '\n</blockquote>');
+    }
+    state.openQuote = [];
   }
 }
 
@@ -1272,10 +1427,105 @@ function markdownToHtml(markdown, outputDir, articleRelativePath) {
 }
 
 /**
- * Convert an article body from Markdown to HTML. Every non-empty line is a
- * block: a heading, a list item, an image or a paragraph. Footnote
- * definitions are taken out of the text and rendered as a footnotes section
- * at the end.
+ * The opening tag of a paragraph: with the class `drop-cap` when its first letter stands in two underscores,
+ * `__W__hile`.
+ *
+ * @param {string} text - Markdown text of the paragraph.
+ * @returns {string} The opening `<p>`.
+ */
+function paragraphStart(text) {
+  if (DROP_CAP.test(text)) {
+    return '<p class="drop-cap">';
+  }
+  return '<p>';
+}
+
+/**
+ * The text of a paragraph without the underscores of its drop cap: `__W__hile` is `While`.
+ *
+ * @param {string} text - Markdown text of a paragraph.
+ * @returns {string} The text.
+ */
+function withoutDropCap(text) {
+  return text.replace(DROP_CAP, '$1');
+}
+
+/**
+ * Render lines of Markdown as blocks. Every non-empty line is a block: a
+ * heading, a list item, an image or a paragraph. Consecutive lines that begin
+ * with `>` are one quote, whose text is rendered in the same way. Footnote
+ * definitions are left out.
+ *
+ * @param {Array<string>} lines - Lines of an article body, or of a quote in it.
+ * @param {BlockContext} context - The page the lines belong to.
+ * @returns {string} HTML, or an empty string when the lines hold no block.
+ */
+function renderBlocks(lines, context) {
+  const state = { html: [], openList: '', openQuote: [] };
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('>')) {
+      closeList(state);
+      state.openQuote.push(trimmed.substring(1));
+      continue;
+    }
+
+    closeQuote(state, context);
+
+    if (trimmed === '') {
+      closeList(state);
+      continue;
+    }
+
+    if (FOOTNOTE_DEFINITION.test(trimmed)) {
+      continue;
+    }
+
+    const heading = trimmed.match(/^(#{1,6})\s+(.*)/);
+    if (heading !== null) {
+      closeList(state);
+      const level = String(heading[1].length);
+      state.html.push('<h' + level + '>' + inline(heading[2], context.linkHref, context.footnotes) + '</h' + level + '>');
+      continue;
+    }
+
+    const bullet = trimmed.match(/^[-*]\s+(.*)/);
+    const numbered = trimmed.match(/^\d+[.)]\s+(.*)/);
+    if (bullet !== null || numbered !== null) {
+      let listType = 'ol';
+      let item = numbered;
+      if (bullet !== null) {
+        listType = 'ul';
+        item = bullet;
+      }
+      if (state.openList !== listType) {
+        closeList(state);
+        state.html.push('<' + listType + '>');
+        state.openList = listType;
+      }
+      state.html.push('<li>' + inline(item[1], context.linkHref, context.footnotes) + '</li>');
+      continue;
+    }
+
+    closeList(state);
+
+    const image = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (image !== null) {
+      state.html.push(renderImage(image[1], image[2].trim(), context.outputDir, path.join(context.articleDir, 'images'), context.linkHref));
+      continue;
+    }
+
+    state.html.push(paragraphStart(trimmed) + inline(withoutDropCap(trimmed), context.linkHref, context.footnotes) + '</p>');
+  }
+  closeList(state);
+  closeQuote(state, context);
+  return state.html.join('\n');
+}
+
+/**
+ * Convert an article body from Markdown to HTML: its blocks (see
+ * `renderBlocks`), then the footnote definitions as a footnotes section at the
+ * end.
  *
  * @param {string} markdown - Article body.
  * @param {string} outputDir - Directory of the page in the build directory.
@@ -1299,60 +1549,12 @@ function renderMarkdown(markdown, outputDir, articleDir) {
 
   const lines = normalizeNewlines(markdown).split('\n');
   const footnotes = createFootnotes(collectFootnoteDefinitions(lines));
-  const state = { html: [], openList: '' };
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed === '') {
-      closeList(state);
-      continue;
-    }
-
-    if (FOOTNOTE_DEFINITION.test(trimmed)) {
-      continue;
-    }
-
-    const heading = trimmed.match(/^(#{1,6})\s+(.*)/);
-    if (heading !== null) {
-      closeList(state);
-      const level = String(heading[1].length);
-      state.html.push('<h' + level + '>' + inline(heading[2], linkHref, footnotes) + '</h' + level + '>');
-      continue;
-    }
-
-    const bullet = trimmed.match(/^[-*]\s+(.*)/);
-    const numbered = trimmed.match(/^\d+[.)]\s+(.*)/);
-    if (bullet !== null || numbered !== null) {
-      let listType = 'ol';
-      let item = numbered;
-      if (bullet !== null) {
-        listType = 'ul';
-        item = bullet;
-      }
-      if (state.openList !== listType) {
-        closeList(state);
-        state.html.push('<' + listType + '>');
-        state.openList = listType;
-      }
-      state.html.push('<li>' + inline(item[1], linkHref, footnotes) + '</li>');
-      continue;
-    }
-
-    closeList(state);
-
-    const image = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-    if (image !== null) {
-      state.html.push(renderImage(image[1], image[2].trim(), outputDir, path.join(articleDir, 'images'), linkHref));
-      continue;
-    }
-
-    state.html.push('<p>' + inline(trimmed, linkHref, footnotes) + '</p>');
-  }
-  closeList(state);
+  const blocks = renderBlocks(lines, { outputDir: outputDir, articleDir: articleDir, linkHref: linkHref, footnotes: footnotes });
   const footnotesSection = renderFootnotes(footnotes, linkHref);
   if (footnotesSection !== '') {
-    state.html.push(footnotesSection);
+    return blocks + '\n' + footnotesSection;
   }
-  return state.html.join('\n');
+  return blocks;
 }
 
 // ---------------------------------------------------------------------------
@@ -1363,7 +1565,7 @@ function renderMarkdown(markdown, outputDir, articleDir) {
  * Parse `key: value` lines of a frontmatter block.
  *
  * @param {string} block - Lines between the `---` markers.
- * @returns {Object<string, string>} Field values, trimmed.
+ * @returns {Object<string, string>} Field values, trimmed; the fields that are text with em dashes.
  */
 function parseFrontmatter(block) {
   const fields = Object.create(null);
@@ -1371,6 +1573,11 @@ function parseFrontmatter(block) {
     const match = line.match(/^(\w+):\s*(.*)/);
     if (match !== null) {
       fields[match[1]] = match[2].trim();
+    }
+  }
+  for (const name of TEXT_FIELDS) {
+    if (name in fields) {
+      fields[name] = withEmDashes(fields[name]);
     }
   }
   return fields;
@@ -1388,6 +1595,45 @@ function fieldOrEmpty(fields, name) {
     return fields[name];
   }
   return '';
+}
+
+/**
+ * The publication states that a frontmatter sets to `true`: `draft`, `preview`
+ * and `publish`, in this order. An empty value, or any value but `true`, does
+ * not set a state.
+ *
+ * @param {Object<string, string>} fields - Parsed frontmatter.
+ * @returns {Array<string>} The states set, the least public first; empty when none is set.
+ */
+function markedStates(fields) {
+  const marked = [];
+  for (const state of PUBLICATION_STATES) {
+    if (fieldOrEmpty(fields, state) === 'true') {
+      marked.push(state);
+    }
+  }
+  return marked;
+}
+
+/**
+ * The result for a file that is not built because it is a draft: marked
+ * `draft: true`, or marked with no state at all.
+ *
+ * @param {Array<string>} marked - The states the frontmatter sets, from markedStates.
+ * @returns {ParseResult} The result, without article.
+ */
+function draftResult(marked) {
+  return { article: null, draft: true, skipReason: 'draft', marked: marked };
+}
+
+/**
+ * Whether a file is a draft: the least public state it sets is `draft`, or it sets none.
+ *
+ * @param {Array<string>} marked - The states the frontmatter sets, from markedStates.
+ * @returns {boolean} True for a draft.
+ */
+function isDraft(marked) {
+  return marked.length === 0 || marked[0] === 'draft';
 }
 
 /**
@@ -1923,9 +2169,9 @@ function compareDatedEntries(first, second) {
 
 /**
  * Whether a line of an article body is a paragraph of the page: it is not empty, and it is not a footnote
- * definition, a heading, a list item or a line with only an image (see `renderMarkdown`).
+ * definition, a heading, a list item or a line with only an image (see `renderBlocks`).
  *
- * @param {string} line - A line of the body, trimmed.
+ * @param {string} line - A line of the body, trimmed and without the marks of a quote.
  * @returns {boolean} True for a paragraph.
  */
 function isParagraphLine(line) {
@@ -1937,18 +2183,19 @@ function isParagraphLine(line) {
 
 /**
  * The first paragraph of an article body as plain text, for the preview of
- * `{{latest:section}}`. As in the page, every line of text is a paragraph.
- * Emphasis, links, code marks, footnote references and raw HTML tags are
- * removed; the text of a link stays (the target of a link is not used).
+ * `{{latest:section}}`. As in the page, every line of text is a paragraph,
+ * also a line of a quote, which loses its `>`. Emphasis, links, code marks,
+ * footnote references and raw HTML tags are removed; the text of a link stays
+ * (the target of a link is not used).
  *
  * @param {string} body - Markdown body of the article.
  * @returns {string} The text, or an empty string when the article has no paragraph.
  */
 function introOfBody(body) {
-  for (const line of normalizeNewlines(body).split('\n')) {
+  for (const line of withoutQuoteMarks(normalizeNewlines(body)).split('\n')) {
     const trimmed = line.trim();
     if (isParagraphLine(trimmed)) {
-      return inline(trimmed, String, noFootnotes()).replace(/<[^>]*>/g, '').replace(/\[\^[\w-]+\]/g, '').replace(/\s+/g, ' ').trim();
+      return inline(withoutDropCap(trimmed), String, noFootnotes()).replace(/<[^>]*>/g, '').replace(/\[\^[\w-]+\]/g, '').replace(/\s+/g, ' ').trim();
     }
   }
   return '';
@@ -1980,9 +2227,9 @@ function datedEntry(article, file, lang, articleDir) {
 }
 
 /**
- * The sections of a single-language site with their dated and undated articles.
+ * The sections of a single-language site with their dated and undated articles; a preview is in none.
  *
- * @param {Array<Article>} articles - The published articles.
+ * @param {Array<Article>} articles - The articles to build; the previews are left out.
  * @param {Settings} settings - Build settings.
  * @returns {Map<string, DatedSection>} Every folder of the content directory, by name.
  */
@@ -1996,7 +2243,7 @@ function datedSectionsOfArticles(articles, settings) {
   for (const article of articles) {
     const location = articleOutput(article, settings.contentDir);
     const parts = path.relative(settings.contentDir, article.filePath).split(path.sep);
-    if (parts.length < 2) {
+    if (parts.length < 2 || article.preview) {
       continue;
     }
     const section = sections.get(parts[0]);
@@ -2300,7 +2547,7 @@ function hasSectionFolder(pages, pageName, sectionName) {
 
 /**
  * The undated articles of every section folder, for `{{sections:…}}`, in the
- * order of the articles; an article with `toc: false` is left out.
+ * order of the articles; an article with `toc: false` and a preview are left out.
  *
  * @param {Array<Article>} articles - The published articles, sorted.
  * @param {Array<PageFolder>} pages - The page folders of the content directory.
@@ -2315,7 +2562,7 @@ function sectionArticlesOfPages(articles, pages, settings) {
   }
   for (const article of articles) {
     const dir = sectionFolderOfFile(settings.contentDir, article.filePath, sectionDirs);
-    if (dir !== '' && article.toc) {
+    if (dir !== '' && article.toc && !article.preview) {
       const location = articleOutput(article, settings.contentDir);
       byDir.get(dir).push({ title: article.title, file: path.join(settings.buildDir, location.relativeDir, location.folderName + '.html') });
     }
@@ -2449,12 +2696,13 @@ function parseArticleSource(source, filePath, defaultCategory) {
   const text = normalizeNewlines(source.replace(/^﻿/, ''));
   const match = text.match(/^---\n(.*?)\n---(?:\n(.*))?$/s);
   if (match === null) {
-    return { article: null, draft: false, skipReason: 'no frontmatter (--- block at the top of the file)' };
+    return { article: null, draft: false, skipReason: 'no frontmatter (--- block at the top of the file)', marked: [] };
   }
 
   const fields = parseFrontmatter(match[1]);
-  if (fieldOrEmpty(fields, 'draft') === 'true') {
-    return { article: null, draft: true, skipReason: 'draft' };
+  const marked = markedStates(fields);
+  if (isDraft(marked)) {
+    return draftResult(marked);
   }
 
   let category = fieldOrEmpty(fields, 'category');
@@ -2469,12 +2717,12 @@ function parseArticleSource(source, filePath, defaultCategory) {
     missing.push('title');
   }
   if (missing.length > 0) {
-    return { article: null, draft: false, skipReason: 'missing ' + missing.join(' and ') + ' in frontmatter' };
+    return { article: null, draft: false, skipReason: 'missing ' + missing.join(' and ') + ' in frontmatter', marked: marked };
   }
 
   let body = '';
   if (match[2] !== undefined) {
-    body = match[2].trim();
+    body = withEmDashes(match[2].trim());
   }
 
   return {
@@ -2483,7 +2731,10 @@ function parseArticleSource(source, filePath, defaultCategory) {
       title: fields.title,
       authors: fieldOrEmpty(fields, 'authors'),
       image: fieldOrEmpty(fields, 'image'),
+      card: fieldOrEmpty(fields, 'card'),
       caption: captionField(fields, filePath),
+      background: fieldOrEmpty(fields, 'background') === 'true',
+      copyright: fieldOrEmpty(fields, 'c'),
       lang: fieldOrEmpty(fields, 'lang'),
       order: parseOrder(fieldOrEmpty(fields, 'order')),
       toc: fieldOrEmpty(fields, 'toc') !== 'false',
@@ -2491,9 +2742,11 @@ function parseArticleSource(source, filePath, defaultCategory) {
       updated: parseUpdated(fieldOrEmpty(fields, 'updated'), filePath),
       body: body,
       filePath: filePath,
+      preview: marked[0] === 'preview',
     },
     draft: false,
     skipReason: '',
+    marked: marked,
   };
 }
 
@@ -2572,6 +2825,32 @@ function compareArticles(first, second) {
 }
 
 /**
+ * Note what the collection must report about a parsed file: a file that sets
+ * more than one publication state, a draft, a file without a state, and a file
+ * that cannot be published. An article to build is added by the caller.
+ *
+ * @param {(ArticleCollection|MultilingualCollection)} collection - The collection, which gets the file.
+ * @param {string} file - The Markdown file.
+ * @param {ParseResult} result - The parsed file.
+ * @returns {void}
+ */
+function noteParseResult(collection, file, result) {
+  if (result.marked.length > 1) {
+    collection.conflicts.push({ file: file, marked: result.marked });
+  }
+  if (result.article !== null) {
+    return;
+  }
+  if (!result.draft) {
+    collection.skipped.push({ file: file, reason: result.skipReason });
+  } else if (result.marked.length === 0) {
+    collection.unmarked.push(file);
+  } else {
+    collection.drafts.push(file);
+  }
+}
+
+/**
  * Find all Markdown files below a directory, in a stable order, and parse them.
  *
  * @param {string} contentDir - Content directory.
@@ -2579,7 +2858,7 @@ function compareArticles(first, second) {
  * @throws {Error} When dated content does not fit its structure, a date is not real, or `updated:` is not a date.
  */
 function collectArticles(contentDir) {
-  const collection = { articles: [], drafts: [], skipped: [], pages: readPageFolders(contentDir) };
+  const collection = { articles: [], drafts: [], unmarked: [], conflicts: [], skipped: [], pages: readPageFolders(contentDir) };
   const sectionDirs = sectionFolders(collection.pages);
 
   /**
@@ -2596,13 +2875,10 @@ function collectArticles(contentDir) {
       } else if (name.endsWith('.md')) {
         const date = datedPathDate(contentDir, filePath);
         const result = readArticle(filePath, sectionCategory(contentDir, filePath, sectionDirs));
+        noteParseResult(collection, filePath, result);
         if (result.article !== null) {
           result.article.date = date;
           collection.articles.push(result.article);
-        } else if (result.draft) {
-          collection.drafts.push(filePath);
-        } else {
-          collection.skipped.push({ file: filePath, reason: result.skipReason });
         }
       }
     }
@@ -2615,7 +2891,7 @@ function collectArticles(contentDir) {
 
 /**
  * HTML for the table of contents: one section per category, in the order of
- * the (sorted) articles. Articles with `toc: false` are left out.
+ * the (sorted) articles. Articles with `toc: false` and previews are left out.
  *
  * @param {Array<Article>} articles - Sorted articles.
  * @param {string} contentDir - Content directory.
@@ -2624,7 +2900,7 @@ function collectArticles(contentDir) {
 function generateCategoriesHtml(articles, contentDir) {
   const byCategory = new Map();
   for (const article of articles) {
-    if (article.toc) {
+    if (article.toc && !article.preview) {
       if (!byCategory.has(article.category)) {
         byCategory.set(article.category, []);
       }
@@ -2650,8 +2926,26 @@ function generateCategoriesHtml(articles, contentDir) {
 // ---------------------------------------------------------------------------
 
 /**
+ * A directory with every symbolic link of its path resolved, so that two names
+ * of one directory are the same, such as /var/folders/… and
+ * /private/var/folders/… on a Mac; a path that does not exist yet, resolved
+ * only.
+ *
+ * @param {string} directory - A directory.
+ * @returns {string} Its real path, or its resolved path.
+ */
+function realPathOf(directory) {
+  const resolved = path.resolve(directory);
+  if (fs.existsSync(resolved)) {
+    return fs.realpathSync(resolved);
+  }
+  return resolved;
+}
+
+/**
  * Refuse build directories that would take sources (or worse) with them when
- * they are deleted before the build.
+ * they are deleted before the build. The directories are compared by their
+ * real paths, so that a symbolic link does not hide that they are one.
  *
  * @param {string} buildDir - Proposed build directory.
  * @param {Array<string>} protectedDirs - Directories that must survive.
@@ -2661,12 +2955,12 @@ function generateCategoriesHtml(articles, contentDir) {
  *   directory, or one of (or a parent of) the protected directories.
  */
 function assertSafeBuildDir(buildDir, protectedDirs, homeDir) {
-  const target = path.resolve(buildDir);
-  if (target === path.parse(target).root || target === path.resolve(homeDir)) {
+  const target = realPathOf(buildDir);
+  if (target === path.parse(target).root || target === realPathOf(homeDir)) {
     throw new Error('Refusing to use ' + target + ' as build directory.');
   }
   for (const directory of protectedDirs) {
-    const protectedPath = path.resolve(directory);
+    const protectedPath = realPathOf(directory);
     if (protectedPath === target || protectedPath.startsWith(target + path.sep)) {
       throw new Error('Refusing to use ' + target + ' as build directory: deleting it would delete ' + protectedPath + '.');
     }
@@ -2859,7 +3153,9 @@ function reportLeftovers(html, name, logger) {
 }
 
 /**
- * Fill the home page fields from the home article.
+ * Fill the home page fields from the home article. A paragraph fills a `<p>`
+ * of the template, which cannot hold a quote: the text of a quote is a plain
+ * paragraph, without its `>`.
  *
  * @param {string} html - Index template, partly filled.
  * @param {Article} home - The home article.
@@ -2886,11 +3182,11 @@ function fillHomeArticle(html, home, indexDir, articleDir) {
     image = relativeUrl(indexDir, path.join(articleDir, home.image));
   }
   let result = fill(fill(html, 'homeTitle', home.title), 'homeImage', image);
-  const paragraphs = home.body.split(/\n\s*\n/);
+  const paragraphs = withoutQuoteMarks(home.body).split(/\n\s*\n/);
   for (let number = 1; number <= 4; number += 1) {
     let text = '';
     if (number <= paragraphs.length) {
-      text = inline(paragraphs[number - 1].trim().replace(/\s*\n\s*/g, ' '), homeLink, noFootnotes());
+      text = inline(withoutDropCap(paragraphs[number - 1].trim()).replace(/\s*\n\s*/g, ' '), homeLink, noFootnotes());
     }
     result = fill(result, 'homeParagraph' + String(number), text);
   }
@@ -2909,7 +3205,7 @@ function renderIndex(articles, settings, templates) {
   let html = fill(templates.index, 'categories', generateCategoriesHtml(articles, settings.contentDir));
   html = fill(fill(html, 'logoHref', 'index.html'), 'lang', settings.defaultLang);
   for (const article of articles) {
-    if (article.category === 'Home') {
+    if (article.category === 'Home' && !article.preview) {
       const articleDir = path.join(settings.buildDir, articleOutput(article, settings.contentDir).articleRelativePath);
       html = fillHomeArticle(html, article, settings.buildDir, articleDir);
       break;
@@ -2920,28 +3216,42 @@ function renderIndex(articles, settings, templates) {
 }
 
 /**
+ * The image of the link previews of an article: its `card:`, or its `image:` when it has no card.
+ *
+ * @param {Article} article - The article.
+ * @returns {string} The image path relative to the article folder, or an empty string for an article with neither.
+ */
+function cardImage(article) {
+  if (article.card !== '') {
+    return article.card;
+  }
+  return article.image;
+}
+
+/**
  * Social media image fields of an article, with a warning for missing or small images.
  *
- * @param {Article} article - The article (with an image).
+ * @param {Article} article - The article (with a `card:` or an `image:`).
  * @param {PageTarget} target - Where the page and its files go.
  * @param {Settings} settings - Build settings.
  * @returns {{url: string, width: string, height: string}} Values for `og:image`, `og:image:width` and `og:image:height`.
  */
 function socialImage(article, target, settings) {
-  const imageInBuild = path.join(target.articleDir, article.image);
+  const card = cardImage(article);
+  const imageInBuild = path.join(target.articleDir, card);
   const result = {
     url: absoluteUrl(settings.siteUrl, path.relative(settings.buildDir, imageInBuild)),
     width: '',
     height: '',
   };
-  const size = getImageDimensions(path.join(target.sourceDir, article.image));
+  const size = getImageDimensions(path.join(target.sourceDir, card));
   if (size === null) {
-    settings.logger.warn("WARNING: Could not read dimensions for image '" + article.image + "'. Article: " + article.title);
+    settings.logger.warn("WARNING: Could not read dimensions for image '" + card + "'. Article: " + article.title);
     return result;
   }
   if (size.width < MIN_IMAGE_WIDTH || size.height < MIN_IMAGE_HEIGHT) {
     settings.logger.warn(
-      "WARNING: Image '" + article.image + "' is too small for social media cards. " +
+      "WARNING: Image '" + card + "' is too small for social media cards. " +
         'Recommended: at least ' + String(MIN_IMAGE_WIDTH) + 'x' + String(MIN_IMAGE_HEIGHT) + 'px. ' +
         'Actual: ' + String(size.width) + 'x' + String(size.height) + 'px. ' +
         'Article: ' + article.title
@@ -2977,8 +3287,38 @@ function renderArticle(article, settings, templates) {
     indexFile: path.join(settings.buildDir, 'index.html'),
     backFile: listingPageOfArticle(article, settings),
   };
-  const html = fillArticleTemplate(templates.article, article, target, settings);
+  let html = fillArticleTemplate(templates.article, article, target, settings);
+  if (article.preview) {
+    html = previewPage(html);
+  }
   return { file: file, html: finishPage(fillSectionLists(fillDatedLists(html, file, lang, settings), file, settings), file, settings, templates.footer) };
+}
+
+/**
+ * Mark a page as a preview: the line that keeps it out of search engines goes
+ * right after the start tag of its head, or at the top of a page without head.
+ *
+ * @param {string} html - The page.
+ * @returns {string} The page with the line.
+ */
+function previewPage(html) {
+  if (HEAD_START.test(html)) {
+    return insertAfterHeadStart(html, PREVIEW_ROBOTS);
+  }
+  return PREVIEW_ROBOTS + '\n' + html;
+}
+
+/**
+ * The CSS class that `{{background}}` puts into the article template.
+ *
+ * @param {Article} article - The article.
+ * @returns {string} `title-background` for an article with `background: true`, or an empty string.
+ */
+function backgroundClass(article) {
+  if (article.background) {
+    return 'title-background';
+  }
+  return '';
 }
 
 /**
@@ -2997,6 +3337,7 @@ function fillArticleTemplate(template, article, target, settings) {
   html = fill(html, 'back', relativeUrl(outputDir, target.backFile));
   html = fill(html, 'ogUrl', absoluteUrl(settings.siteUrl, path.relative(settings.buildDir, target.file)));
   html = fill(html, 'lang', target.lang);
+  html = fill(html, 'background', backgroundClass(article));
 
   // Optional fields: fill them, or remove the template line that would stay empty.
   if (article.authors !== '') {
@@ -3006,13 +3347,17 @@ function fillArticleTemplate(template, article, target, settings) {
   }
 
   if (article.image !== '') {
-    const image = socialImage(article, target, settings);
     html = fill(html, 'image', relativeUrl(outputDir, path.join(target.articleDir, article.image)));
+  } else {
+    html = html.replace(/^\s*<img[^>]*src="{{image}}"[^>]*>\s*$/gm, '');
+  }
+
+  if (cardImage(article) !== '') {
+    const image = socialImage(article, target, settings);
     html = fill(html, 'ogImage', image.url);
     html = fill(html, 'ogImageWidth', image.width);
     html = fill(html, 'ogImageHeight', image.height);
   } else {
-    html = html.replace(/^\s*<img[^>]*src="{{image}}"[^>]*>\s*$/gm, '');
     html = html.replace(/^\s*<meta (property|name)="(og|twitter):image(:\w+)?"[^>]*>\s*$/gm, '');
   }
 
@@ -3026,7 +3371,27 @@ function fillArticleTemplate(template, article, target, settings) {
   html = fillDateFields(html, 'date', article.date, target.lang);
   html = fillDateFields(html, 'updated', article.updated, target.lang);
 
-  return fill(html, 'content', renderMarkdown(article.body, outputDir, target.articleDir));
+  return fill(html, 'content', withCopyrightNote(renderMarkdown(article.body, outputDir, target.articleDir), article.copyright));
+}
+
+/**
+ * Put the copyright note of an article (`c:` in the frontmatter) at the end of
+ * its content, as `<p class="article-copyright">`. The note is plain text:
+ * `&`, `<`, `>` and `"` are escaped. Without a note the content stays as it is.
+ *
+ * @param {string} content - The article body as HTML.
+ * @param {string} copyright - The copyright note, or an empty string for none.
+ * @returns {string} The content, with the note as its last element.
+ */
+function withCopyrightNote(content, copyright) {
+  if (copyright === '') {
+    return content;
+  }
+  const note = '<p class="article-copyright">' + escapeQuotes(escapeHtml(copyright)) + '</p>';
+  if (content === '') {
+    return note;
+  }
+  return content + '\n' + note;
 }
 
 /**
@@ -3128,7 +3493,7 @@ function renderTemplatePage(page, articles, settings, templates) {
 }
 
 /**
- * Print drafts and skipped files.
+ * Print drafts, files without a publication state, files with more than one, and skipped files.
  *
  * @param {(ArticleCollection|MultilingualCollection)} collection - Result of collectArticles or collectMultilingual.
  * @param {Settings} settings - Build settings.
@@ -3140,6 +3505,21 @@ function reportCollection(collection, settings) {
     for (const file of collection.drafts) {
       settings.logger.log('  - ' + path.relative(settings.contentDir, file));
     }
+  }
+  if (collection.unmarked.length > 0) {
+    settings.logger.warn(
+      'WARNING: Skipped ' + String(collection.unmarked.length) + ' file(s) without draft: true, preview: true or publish: true, ' +
+        'which are drafts:'
+    );
+    for (const file of collection.unmarked) {
+      settings.logger.warn('  - ' + path.relative(settings.contentDir, file));
+    }
+  }
+  for (const conflict of collection.conflicts) {
+    settings.logger.warn(
+      'WARNING: ' + path.relative(settings.contentDir, conflict.file) + ' sets ' + conflict.marked.join(': true and ') +
+        ': true; the least public counts: ' + conflict.marked[0] + '.'
+    );
   }
   if (collection.skipped.length > 0) {
     settings.logger.warn('WARNING: Skipped ' + String(collection.skipped.length) + ' file(s):');
@@ -3203,6 +3583,24 @@ function reportBuild(stats, pages, templatePages, settings) {
 }
 
 /**
+ * Print the address of every preview page, one per line, at the end of the
+ * build, so that the author finds the pages that nothing links to.
+ *
+ * @param {Array<string>} previews - The addresses of the preview pages.
+ * @param {Logger} logger - Where the lines go.
+ * @returns {void}
+ */
+function reportPreviews(previews, logger) {
+  if (previews.length === 0) {
+    return;
+  }
+  logger.log(String(previews.length) + ' preview page(s), listed nowhere and not indexed:');
+  for (const address of previews) {
+    logger.log(address);
+  }
+}
+
+/**
  * Build the site. When generator.yaml in the root directory says
  * `encrypted: true`, the built site is then encrypted for its recipients.
  *
@@ -3221,6 +3619,9 @@ function generateSite(options) {
   const result = buildSite(settings);
   if (result !== null && encryption !== null) {
     encryptBuild(settings, encryption);
+  }
+  if (result !== null) {
+    reportPreviews(result.previews, settings.logger);
   }
   return result;
 }
@@ -3264,10 +3665,14 @@ function buildSite(settings) {
     fs.writeFileSync(rendered.file, rendered.html);
   }
 
+  const previews = [];
   for (const article of collection.articles) {
     const page = renderArticle(article, settings, templates);
     fs.mkdirSync(path.dirname(page.file), { recursive: true });
     fs.writeFileSync(page.file, page.html);
+    if (article.preview) {
+      previews.push(absoluteUrl(settings.siteUrl, path.relative(settings.buildDir, page.file)));
+    }
 
     const location = articleOutput(article, settings.contentDir);
     for (const name of ARTICLE_ASSET_DIRECTORIES) {
@@ -3279,7 +3684,7 @@ function buildSite(settings) {
   }
 
   reportBuild(stats, collection.articles.length, templates.pages.length, settings);
-  return { articles: collection.articles, outputDir: settings.buildDir };
+  return { articles: collection.articles, outputDir: settings.buildDir, previews: previews };
 }
 
 // ---------------------------------------------------------------------------
@@ -3313,7 +3718,9 @@ function buildSite(settings) {
 /**
  * @typedef {Object} MultilingualCollection
  * @property {Array<Section>} sections - Sections, sorted.
- * @property {Array<string>} drafts - Files marked as drafts.
+ * @property {Array<string>} drafts - Files marked `draft: true`.
+ * @property {Array<string>} unmarked - Files with none of `draft: true`, `preview: true` and `publish: true`, which are drafts.
+ * @property {Array<{file: string, marked: Array<string>}>} conflicts - Files that set more than one state to `true`.
  * @property {Array<{file: string, reason: string}>} skipped - Files that cannot be published.
  */
 
@@ -3327,7 +3734,10 @@ function buildSite(settings) {
 /**
  * @typedef {Object} MultilingualPlan
  * @property {Array<SitePage>} pages - Article pages to write.
- * @property {Map<string, Map<string, string>>} files - Page file per article id and language code.
+ * @property {Map<string, Map<string, string>>} files - Page file per article id and language code: the published pages, which
+ *   the lists, the links, the language switches and the alternate links name.
+ * @property {Map<string, Map<string, string>>} built - Page file per article id and language code: the published pages and the
+ *   previews, which the language switch of a preview names.
  * @property {Map<string, {article: Article, group: ArticleGroup}>} homes - Home article per language code, with its group.
  * @property {Array<{file: string, reason: string}>} skipped - Translations that cannot be published.
  */
@@ -3350,6 +3760,7 @@ function parseLanguageFileName(name, codes) {
 /**
  * Introduction of a section: the Markdown below the frontmatter of its name
  * file, one `<p class="section-text">` per paragraph. Links are kept as written.
+ * The text of a quote is a plain paragraph, without its `>`.
  *
  * @param {string} source - Contents of the section name file, with `\n` line ends.
  * @returns {string} HTML paragraphs, or an empty string when there is no text.
@@ -3370,7 +3781,7 @@ function sectionText(source) {
     return '';
   }
   const paragraphs = [];
-  for (const paragraph of match[1].split(/\n\s*\n/)) {
+  for (const paragraph of withoutQuoteMarks(withEmDashes(match[1])).split(/\n\s*\n/)) {
     const text = paragraph.trim();
     if (text !== '') {
       paragraphs.push('<p class="section-text">' + inline(text.replace(/\s*\n\s*/g, ' '), keepHref, noFootnotes()) + '</p>');
@@ -3391,18 +3802,19 @@ function parseTranslationSource(source, filePath, lang) {
   const text = normalizeNewlines(source.replace(/^﻿/, ''));
   const match = text.match(/^---\n(.*?)\n---(?:\n(.*))?$/s);
   if (match === null) {
-    return { article: null, draft: false, skipReason: 'no frontmatter (--- block at the top of the file)' };
+    return { article: null, draft: false, skipReason: 'no frontmatter (--- block at the top of the file)', marked: [] };
   }
   const fields = parseFrontmatter(match[1]);
-  if (fieldOrEmpty(fields, 'draft') === 'true') {
-    return { article: null, draft: true, skipReason: 'draft' };
+  const marked = markedStates(fields);
+  if (isDraft(marked)) {
+    return draftResult(marked);
   }
   if (fieldOrEmpty(fields, 'title') === '') {
-    return { article: null, draft: false, skipReason: 'missing title in frontmatter' };
+    return { article: null, draft: false, skipReason: 'missing title in frontmatter', marked: marked };
   }
   let body = '';
   if (match[2] !== undefined) {
-    body = match[2].trim();
+    body = withEmDashes(match[2].trim());
   }
   return {
     article: {
@@ -3410,7 +3822,10 @@ function parseTranslationSource(source, filePath, lang) {
       title: fields.title,
       authors: fieldOrEmpty(fields, 'authors'),
       image: fieldOrEmpty(fields, 'image'),
+      card: fieldOrEmpty(fields, 'card'),
       caption: captionField(fields, filePath),
+      background: fieldOrEmpty(fields, 'background') === 'true',
+      copyright: fieldOrEmpty(fields, 'c'),
       lang: lang,
       order: parseOrder(fieldOrEmpty(fields, 'order')),
       toc: fieldOrEmpty(fields, 'toc') !== 'false',
@@ -3419,9 +3834,11 @@ function parseTranslationSource(source, filePath, lang) {
       updated: parseUpdated(fieldOrEmpty(fields, 'updated'), filePath),
       body: body,
       filePath: filePath,
+      preview: marked[0] === 'preview',
     },
     draft: false,
     skipReason: '',
+    marked: marked,
   };
 }
 
@@ -3548,14 +3965,11 @@ function readArticleFolder(collection, codes, section, folder) {
       continue;
     }
     const result = parseTranslationSource(fs.readFileSync(file, 'utf8'), file, language.lang);
+    noteParseResult(collection, file, result);
     if (result.article !== null) {
       result.article.slug = language.slug;
       result.article.date = group.date;
       group.translations.set(language.lang, result.article);
-    } else if (result.draft) {
-      collection.drafts.push(file);
-    } else {
-      collection.skipped.push({ file: file, reason: result.skipReason });
     }
   }
   if (group.translations.size > 0) {
@@ -3575,7 +3989,7 @@ function readArticleFolder(collection, codes, section, folder) {
  * @throws {Error} When dated content does not fit its structure, a date is not real, or `updated:` is not a date.
  */
 function collectMultilingual(contentDir, codes) {
-  const collection = { sections: [], drafts: [], skipped: [] };
+  const collection = { sections: [], drafts: [], unmarked: [], conflicts: [], skipped: [] };
 
   for (const sectionFolder of fs.readdirSync(contentDir).sort()) {
     const sectionDir = path.join(contentDir, sectionFolder);
@@ -3649,13 +4063,21 @@ function languageDir(settings, code) {
  * @returns {MultilingualPlan} Pages, page files per article and language, home articles and skipped translations.
  */
 function planMultilingual(collection, settings) {
-  const plan = { pages: [], files: new Map(), homes: new Map(), skipped: [] };
+  const plan = { pages: [], files: new Map(), built: new Map(), homes: new Map(), skipped: [] };
   for (const section of collection.sections) {
     for (const group of section.groups) {
       const files = new Map();
+      const built = new Map();
       for (const entry of group.translations) {
         const lang = entry[0];
         const article = entry[1];
+        if (article.home && article.preview) {
+          plan.skipped.push({
+            file: article.filePath,
+            reason: 'a home article has no page of its own, and preview: true keeps it off the home page',
+          });
+          continue;
+        }
         if (article.home) {
           if (!plan.homes.has(lang)) {
             plan.homes.set(lang, { article: article, group: group });
@@ -3670,10 +4092,14 @@ function planMultilingual(collection, settings) {
           continue;
         }
         const file = path.join(languageDir(settings, lang), section.names.get(lang).slug, dateFolders(group.date), article.slug + '.html');
-        files.set(lang, file);
+        built.set(lang, file);
+        if (!article.preview) {
+          files.set(lang, file);
+        }
         plan.pages.push({ group: group, article: article, file: file });
       }
       plan.files.set(group.id, files);
+      plan.built.set(group.id, built);
     }
   }
   return plan;
@@ -4083,6 +4509,7 @@ function generateMultilingualSite(settings) {
   }
 
   const published = [];
+  const previews = [];
   for (const page of plan.pages) {
     const target = {
       file: page.file,
@@ -4092,8 +4519,13 @@ function generateMultilingualSite(settings) {
       indexFile: indexFiles.get(page.article.lang),
       backFile: indexFiles.get(page.article.lang),
     };
-    const html = fillArticleTemplate(templates.article, page.article, target, settings);
-    const translations = plan.files.get(page.group.id);
+    let html = fillArticleTemplate(templates.article, page.article, target, settings);
+    let translations = plan.files.get(page.group.id);
+    if (page.article.preview) {
+      html = previewPage(html);
+      translations = plan.built.get(page.group.id);
+      previews.push(absoluteUrl(settings.siteUrl, path.relative(settings.buildDir, page.file)));
+    }
     fs.mkdirSync(path.dirname(page.file), { recursive: true });
     fs.writeFileSync(page.file, finishMultilingualPage(html, { file: page.file, lang: page.article.lang, translations: translations, isHome: false }, context));
     published.push(page.article);
@@ -4112,7 +4544,7 @@ function generateMultilingualSite(settings) {
   fs.writeFileSync(path.join(settings.buildDir, '404.html'), notFoundPage(settings.languages, texts));
 
   reportBuild(stats, published.length, templates.pages.length * settings.languages.length, settings);
-  return { articles: published, outputDir: settings.buildDir };
+  return { articles: published, outputDir: settings.buildDir, previews: previews };
 }
 
 // ---------------------------------------------------------------------------
@@ -5276,6 +5708,13 @@ if (require.main === module) {
 }
 
 module.exports = {
+  PUBLICATION_STATES: PUBLICATION_STATES,
+  PREVIEW_ROBOTS: PREVIEW_ROBOTS,
+  draftResult: draftResult,
+  markedStates: markedStates,
+  noteParseResult: noteParseResult,
+  previewPage: previewPage,
+  reportPreviews: reportPreviews,
   LOADER_FUNCTIONS: LOADER_FUNCTIONS,
   MIN_IMAGE_HEIGHT: MIN_IMAGE_HEIGHT,
   MIN_IMAGE_WIDTH: MIN_IMAGE_WIDTH,
@@ -5294,6 +5733,7 @@ module.exports = {
   checkSections: checkSections,
   checkTemplates: checkTemplates,
   closeList: closeList,
+  closeQuote: closeQuote,
   collectArticles: collectArticles,
   collectFootnoteDefinitions: collectFootnoteDefinitions,
   collectMultilingual: collectMultilingual,
@@ -5333,6 +5773,9 @@ module.exports = {
   fieldOrEmpty: fieldOrEmpty,
   fill: fill,
   fillArticleTemplate: fillArticleTemplate,
+  withCopyrightNote: withCopyrightNote,
+  withEmDashes: withEmDashes,
+  withoutQuoteMarks: withoutQuoteMarks,
   fillDateFields: fillDateFields,
   fillDatedLists: fillDatedLists,
   checkDatedLists: checkDatedLists,
@@ -5363,6 +5806,7 @@ module.exports = {
   insertAfterHeadStart: insertAfterHeadStart,
   insertBeforeBodyEnd: insertBeforeBodyEnd,
   isCalendarDate: isCalendarDate,
+  isDraft: isDraft,
   isExternalUrl: isExternalUrl,
   isJpegMetadataSegment: isJpegMetadataSegment,
   isLeapYear: isLeapYear,
@@ -5420,6 +5864,7 @@ module.exports = {
   relativeUrl: relativeUrl,
   reloadForKey: reloadForKey,
   renderArticle: renderArticle,
+  renderBlocks: renderBlocks,
   renderFootnotes: renderFootnotes,
   renderImage: renderImage,
   renderIndex: renderIndex,

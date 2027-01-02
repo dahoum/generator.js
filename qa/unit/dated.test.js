@@ -146,15 +146,15 @@ test('parseUpdated accepts a real date as yyyy-mm-dd and names the file otherwis
  * @returns {void}
  */
 function updatedInArticles() {
-  const single = generator.parseArticleSource('---\ncategory: C\ntitle: T\nupdated: 2026-12-08\n---\nBody', '/c/a.md', '');
+  const single = generator.parseArticleSource('---\npublish: true\ncategory: C\ntitle: T\nupdated: 2026-12-08\n---\nBody', '/c/a.md', '');
   assert.strictEqual(single.article.updated, '2026-12-08');
   assert.strictEqual(single.article.date, '');
-  assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\n---\nBody', '/c/a.md', '').article.updated, '');
-  const translation = generator.parseTranslationSource('---\ntitle: T\nupdated: 2026-12-08\n---\nBody', '/c/de-a.md', 'de');
+  assert.strictEqual(generator.parseArticleSource('---\npublish: true\ncategory: C\ntitle: T\n---\nBody', '/c/a.md', '').article.updated, '');
+  const translation = generator.parseTranslationSource('---\npublish: true\ntitle: T\nupdated: 2026-12-08\n---\nBody', '/c/de-a.md', 'de');
   assert.strictEqual(translation.article.updated, '2026-12-08');
-  assert.strictEqual(generator.parseTranslationSource('---\ntitle: T\n---\n', '/c/de-a.md', 'de').article.updated, '');
-  assertFails(generator.parseArticleSource, ['---\ncategory: C\ntitle: T\nupdated: soon\n---\n', '/c/a.md', ''], ['/c/a.md', 'updated: "soon"']);
-  assertFails(generator.parseTranslationSource, ['---\ntitle: T\nupdated: 2026-02-30\n---\n', '/c/de-a.md', 'de'], ['/c/de-a.md', 'updated: "2026-02-30"']);
+  assert.strictEqual(generator.parseTranslationSource('---\npublish: true\ntitle: T\n---\n', '/c/de-a.md', 'de').article.updated, '');
+  assertFails(generator.parseArticleSource, ['---\npublish: true\ncategory: C\ntitle: T\nupdated: soon\n---\n', '/c/a.md', ''], ['/c/a.md', 'updated: "soon"']);
+  assertFails(generator.parseTranslationSource, ['---\npublish: true\ntitle: T\nupdated: 2026-02-30\n---\n', '/c/de-a.md', 'de'], ['/c/de-a.md', 'updated: "2026-02-30"']);
   assert.strictEqual(generator.parseArticleSource('---\ncategory: C\ntitle: T\nupdated: soon\ndraft: true\n---\n', '/c/a.md', '').draft, true);
 }
 test('articles read updated:, and an invalid value stops the build', updatedInArticles);
@@ -418,14 +418,14 @@ function makeUpdatesSite(extra) {
     'templates/style.css': 'body{}',
     'templates/index.html': INDEX,
     'templates/article.html': ARTICLE,
-    'content/updates/2026/12/06/weekly-update/README.md': '---\ncategory: Updates\ntitle: Weekly Update\nupdated: 2026-12-08\nimage: images/p.jpg\n---\nThis week.',
+    'content/updates/2026/12/06/weekly-update/README.md': '---\npublish: true\ncategory: Updates\ntitle: Weekly Update\nupdated: 2026-12-08\nimage: images/p.jpg\n---\nThis week.',
     'content/updates/2026/12/06/weekly-update/images/p.jpg': fixtures.cameraJpeg(1),
     'content/updates/2026/12/06/weekly-update/pdfs/a.pdf': 'pdf',
-    'content/updates/2026/12/06/another/README.md': '---\ncategory: Updates\ntitle: Another\n---\nSame day.',
-    'content/updates/2026/11/04/weekly-update/README.md': '---\ncategory: Updates\ntitle: Older Update\n---\nLast month.',
-    'content/updates/2025/12/31/year-end/README.md': '---\ncategory: Updates\ntitle: Year End\n---\nLast year.',
+    'content/updates/2026/12/06/another/README.md': '---\npublish: true\ncategory: Updates\ntitle: Another\n---\nSame day.',
+    'content/updates/2026/11/04/weekly-update/README.md': '---\npublish: true\ncategory: Updates\ntitle: Older Update\n---\nLast month.',
+    'content/updates/2025/12/31/year-end/README.md': '---\npublish: true\ncategory: Updates\ntitle: Year End\n---\nLast year.',
     'content/updates/2025/12/30/draft/README.md': '---\ncategory: Updates\ntitle: Draft\ndraft: true\n---\nNot yet.',
-    'content/guides/setup/README.md': '---\ncategory: Guides\ntitle: Setup\n---\nSet up.',
+    'content/guides/setup/README.md': '---\npublish: true\ncategory: Guides\ntitle: Setup\n---\nSet up.',
   });
   if (extra !== undefined) {
     fixtures.writeFiles(root, extra);
@@ -507,7 +507,7 @@ test('the placeholders date, dateIso, updated and updatedIso fill their lines; e
  * @returns {void}
  */
 function undatedWithUpdated() {
-  const root = makeUpdatesSite({ 'content/guides/setup/README.md': '---\ncategory: Guides\ntitle: Setup\nupdated: 2026-01-02\n---\nSet up.' });
+  const root = makeUpdatesSite({ 'content/guides/setup/README.md': '---\npublish: true\ncategory: Guides\ntitle: Setup\nupdated: 2026-01-02\n---\nSet up.' });
   build(root);
   const page = built(root, 'guides/setup.html');
   assert.strictEqual(page.includes('article-date'), false);
@@ -566,7 +566,7 @@ test('the dates of a single-language site follow defaultLang', singleLanguageLis
  */
 function singleLanguageArticleLanguage() {
   const root = makeUpdatesSite({
-    'content/updates/2026/12/06/weekly-update/README.md': '---\ncategory: Updates\ntitle: Wochenupdate\nlang: de\n---\nDiese Woche.',
+    'content/updates/2026/12/06/weekly-update/README.md': '---\npublish: true\ncategory: Updates\ntitle: Wochenupdate\nlang: de\n---\nDiese Woche.',
   });
   build(root);
   const page = built(root, 'updates/2026/12/06/weekly-update.html');
@@ -598,13 +598,13 @@ test('a list of a section without articles is empty; an unknown section stops th
  * @returns {void}
  */
 function singleLanguageUndated() {
-  const root = makeUpdatesSite({ 'content/updates/hardware/README.md': '---\ncategory: Updates\ntitle: Hardware\n---\nBoards.' });
+  const root = makeUpdatesSite({ 'content/updates/hardware/README.md': '---\npublish: true\ncategory: Updates\ntitle: Hardware\n---\nBoards.' });
   assertFails(build, [root], ['The list updates expects dated content; content/updates/hardware/ is undated.']);
-  const direct = makeUpdatesSite({ 'content/updates/README.md': '---\ncategory: Updates\ntitle: Updates\n---\nAll.' });
+  const direct = makeUpdatesSite({ 'content/updates/README.md': '---\npublish: true\ncategory: Updates\ntitle: Updates\n---\nAll.' });
   assertFails(build, [direct], ['The list updates expects dated content; content/updates/ is undated.']);
   const fine = makeUpdatesSite({
     'content/updates/draft/README.md': '---\ncategory: Updates\ntitle: Hardware\ndraft: true\n---\nBoards.',
-    'content/README.md': '---\ncategory: Top\ntitle: Top\n---\nNot in a section.',
+    'content/README.md': '---\npublish: true\ncategory: Top\ntitle: Top\n---\nNot in a section.',
     'content/updates/notes/README.md': 'no frontmatter',
   });
   assert.deepStrictEqual(build(fine).logger.errors, []);
@@ -617,13 +617,13 @@ test('a list stops the build when its section holds undated content', singleLang
  * @returns {void}
  */
 function singleLanguageBrokenPaths() {
-  const impossible = makeUpdatesSite({ 'content/updates/2026/02/30/a/README.md': '---\ncategory: Updates\ntitle: A\n---\n' });
+  const impossible = makeUpdatesSite({ 'content/updates/2026/02/30/a/README.md': '---\npublish: true\ncategory: Updates\ntitle: A\n---\n' });
   assertFails(build, [impossible], ['Dated content: content/updates/2026/02/30/ is not a calendar date.']);
-  const short = makeUpdatesSite({ 'content/updates/2026/12/a/README.md': '---\ncategory: Updates\ntitle: A\n---\n' });
+  const short = makeUpdatesSite({ 'content/updates/2026/12/a/README.md': '---\npublish: true\ncategory: Updates\ntitle: A\n---\n' });
   assertFails(build, [short], ['Dated content: content/updates/2026/12/a/README.md does not fit']);
   const notes = makeUpdatesSite({ 'content/updates/2026/12/06/notes.md': 'a note' });
   assertFails(build, [notes], ['Dated content: content/updates/2026/12/06/notes.md does not fit']);
-  const badUpdated = makeUpdatesSite({ 'content/guides/setup/README.md': '---\ncategory: Guides\ntitle: Setup\nupdated: 2026-02-30\n---\n' });
+  const badUpdated = makeUpdatesSite({ 'content/guides/setup/README.md': '---\npublish: true\ncategory: Guides\ntitle: Setup\nupdated: 2026-02-30\n---\n' });
   assertFails(build, [badUpdated], ['README.md', 'updated: "2026-02-30" is not a date']);
 }
 test('a broken date path or an invalid updated: stops the build', singleLanguageBrokenPaths);
@@ -647,7 +647,7 @@ test('dated articles are in the table of contents', singleLanguageNoList);
  * @returns {void}
  */
 function singleLanguageSections() {
-  const root = makeUpdatesSite({ 'content/updates/hardware/README.md': '---\ncategory: Updates\ntitle: Hardware\n---\nBoards.', 'content/README.md': '---\ncategory: Top\ntitle: Top\n---\n.' });
+  const root = makeUpdatesSite({ 'content/updates/hardware/README.md': '---\npublish: true\ncategory: Updates\ntitle: Hardware\n---\nBoards.', 'content/README.md': '---\npublish: true\ncategory: Top\ntitle: Top\n---\n.' });
   const settings = generator.resolveOptions({ rootDir: root });
   const collection = generator.collectArticles(settings.contentDir);
   const sections = generator.datedSectionsOfArticles(collection.articles, settings);
@@ -755,20 +755,20 @@ function makeBilingualUpdatesSite(extra) {
     ].join('\n'),
     'templates/texts/de.json': '{}',
     'templates/texts/en.json': '{}',
-    'content/updates/de-neuigkeiten.md': '---\ntitle: Neuigkeiten\n---\n',
-    'content/updates/en-news.md': '---\ntitle: News\n---\n',
-    'content/updates/2026/12/06/weekly-update/de-wochenupdate.md': '---\ntitle: Wochenupdate\nupdated: 2026-12-08\nimage: images/p.jpg\n---\nDiese Woche. [PDF](pdfs/a.pdf) {{link:updates/2026/11/04/weekly-update}}',
-    'content/updates/2026/12/06/weekly-update/en-weekly-update.md': '---\ntitle: Weekly Update\nimage: images/p.jpg\n---\nThis week. {{link:updates/2025/12/31/year-end}}',
+    'content/updates/de-neuigkeiten.md': '---\npublish: true\ntitle: Neuigkeiten\n---\n',
+    'content/updates/en-news.md': '---\npublish: true\ntitle: News\n---\n',
+    'content/updates/2026/12/06/weekly-update/de-wochenupdate.md': '---\npublish: true\ntitle: Wochenupdate\nupdated: 2026-12-08\nimage: images/p.jpg\n---\nDiese Woche. [PDF](pdfs/a.pdf) {{link:updates/2026/11/04/weekly-update}}',
+    'content/updates/2026/12/06/weekly-update/en-weekly-update.md': '---\npublish: true\ntitle: Weekly Update\nimage: images/p.jpg\n---\nThis week. {{link:updates/2025/12/31/year-end}}',
     'content/updates/2026/12/06/weekly-update/images/p.jpg': fixtures.cameraJpeg(1),
     'content/updates/2026/12/06/weekly-update/pdfs/a.pdf': 'pdf',
     'content/updates/2026/12/06/weekly-update/notes.md': 'a note',
-    'content/updates/2026/11/04/weekly-update/de-wochenupdate.md': '---\ntitle: Älteres Update\n---\nVorher.',
-    'content/updates/2025/12/31/year-end/en-year-end.md': '---\ntitle: Year End\n---\nOnly in English.',
+    'content/updates/2026/11/04/weekly-update/de-wochenupdate.md': '---\npublish: true\ntitle: Älteres Update\n---\nVorher.',
+    'content/updates/2025/12/31/year-end/en-year-end.md': '---\npublish: true\ntitle: Year End\n---\nOnly in English.',
     'content/updates/2025/12/30/draft/en-draft.md': '---\ntitle: Draft\ndraft: true\n---\nNot yet.',
-    'content/home/de-start.md': '---\ntitle: Start\n---\n',
-    'content/home/en-start.md': '---\ntitle: Start\n---\n',
-    'content/home/start/de-start.md': '---\ntitle: Start\nhome: true\n---\nHallo',
-    'content/home/start/en-start.md': '---\ntitle: Start\nhome: true\n---\nHello',
+    'content/home/de-start.md': '---\npublish: true\ntitle: Start\n---\n',
+    'content/home/en-start.md': '---\npublish: true\ntitle: Start\n---\n',
+    'content/home/start/de-start.md': '---\npublish: true\ntitle: Start\nhome: true\n---\nHallo',
+    'content/home/start/en-start.md': '---\npublish: true\ntitle: Start\nhome: true\n---\nHello',
   });
   if (extra !== undefined) {
     fixtures.writeFiles(root, extra);
@@ -904,15 +904,15 @@ test('multilingual: the groups of dated articles know their date and sort by it'
  */
 function multilingualUndated() {
   const root = makeBilingualUpdatesSite({
-    'content/updates/hardware/de-platinen.md': '---\ntitle: Platinen\n---\n',
-    'content/updates/hardware/en-boards.md': '---\ntitle: Boards\n---\n',
+    'content/updates/hardware/de-platinen.md': '---\npublish: true\ntitle: Platinen\n---\n',
+    'content/updates/hardware/en-boards.md': '---\npublish: true\ntitle: Boards\n---\n',
   });
   assertFails(buildBilingual, [root], ['The list updates expects dated content; content/updates/hardware/ is undated.']);
   const unknown = makeBilingualUpdatesSite({ 'templates/index.html': '{{dated:news}}' });
   assertFails(buildBilingual, [unknown], ['The list news expects dated content; content/news/ is not a section of the site.']);
   const unpublished = makeBilingualUpdatesSite({
     'content/updates/draft/de-entwurf.md': '---\ntitle: Entwurf\ndraft: true\n---\n',
-    'content/updates/fr-only/fr-seul.md': '---\ntitle: Seul\n---\n',
+    'content/updates/fr-only/fr-seul.md': '---\npublish: true\ntitle: Seul\n---\n',
   });
   assert.deepStrictEqual(buildBilingual(unpublished).logger.errors, []);
 }
@@ -924,11 +924,11 @@ test('multilingual: a list stops the build when its section holds undated articl
  * @returns {void}
  */
 function multilingualUnnamedSection() {
-  const root = makeBilingualUpdatesSite({ 'content/misc/hello/de-hallo.md': '---\ntitle: Hallo\n---\n' });
+  const root = makeBilingualUpdatesSite({ 'content/misc/hello/de-hallo.md': '---\npublish: true\ntitle: Hallo\n---\n' });
   assert.deepStrictEqual(buildBilingual(root).logger.errors, []);
   const sectionless = makeBilingualUpdatesSite({
     'templates/index.html': '{{dated:misc}}',
-    'content/misc/2026/01/02/x/de-x.md': '---\ntitle: X\n---\n',
+    'content/misc/2026/01/02/x/de-x.md': '---\npublish: true\ntitle: X\n---\n',
   });
   const done = buildBilingual(sectionless);
   assert.strictEqual(built(sectionless, 'index.html'), '');
@@ -942,9 +942,9 @@ test('multilingual: articles that are not published are not listed', multilingua
  * @returns {void}
  */
 function multilingualBrokenPaths() {
-  const root = makeBilingualUpdatesSite({ 'content/updates/2026/02/30/a/de-a.md': '---\ntitle: A\n---\n' });
+  const root = makeBilingualUpdatesSite({ 'content/updates/2026/02/30/a/de-a.md': '---\npublish: true\ntitle: A\n---\n' });
   assertFails(buildBilingual, [root], ['Dated content: content/updates/2026/02/30/ is not a calendar date.']);
-  const updated = makeBilingualUpdatesSite({ 'content/updates/2026/12/07/b/de-b.md': '---\ntitle: B\nupdated: tomorrow\n---\n' });
+  const updated = makeBilingualUpdatesSite({ 'content/updates/2026/12/07/b/de-b.md': '---\npublish: true\ntitle: B\nupdated: tomorrow\n---\n' });
   assertFails(buildBilingual, [updated], ['de-b.md', 'updated: "tomorrow" is not a date']);
 }
 test('multilingual: a broken date path or an invalid updated: stops the build', multilingualBrokenPaths);
@@ -956,7 +956,7 @@ test('multilingual: a broken date path or an invalid updated: stops the build', 
  */
 function multilingualSections() {
   const root = makeBilingualUpdatesSite({
-    'content/updates/hardware/de-platinen.md': '---\ntitle: Platinen\n---\n',
+    'content/updates/hardware/de-platinen.md': '---\npublish: true\ntitle: Platinen\n---\n',
   });
   const settings = generator.resolveOptions({ rootDir: root, languages: LANGUAGES });
   const collection = generator.collectMultilingual(settings.contentDir, ['de', 'en']);

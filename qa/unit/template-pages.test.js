@@ -76,10 +76,10 @@ function makeSite(extra) {
     'templates/footer.html': '<footer>Imprint {{root}}</footer>',
     'templates/capabilities.html': CAPABILITIES,
     'templates/controller.html': '<html lang="{{lang}}"><body>Controller {{root}}</body></html>',
-    'content/capabilities/portal/README.md': '---\ntitle: Portal\n---\nThe portal.',
-    'content/renewable-energy/the-grid/README.md': '---\ntitle: The Grid\n---\nThe grid.',
-    'content/renewable-energy/storage/README.md': '---\ncategory: Batteries\ntitle: Storage\n---\nThe storage.',
-    'content/updates/2026/09/05/weekly/README.md': '---\ntitle: Weekly\n---\nThis week.',
+    'content/capabilities/portal/README.md': '---\npublish: true\ntitle: Portal\n---\nThe portal.',
+    'content/renewable-energy/the-grid/README.md': '---\npublish: true\ntitle: The Grid\n---\nThe grid.',
+    'content/renewable-energy/storage/README.md': '---\npublish: true\ncategory: Batteries\ntitle: Storage\n---\nThe storage.',
+    'content/updates/2026/09/05/weekly/README.md': '---\npublish: true\ntitle: Weekly\n---\nThis week.',
   });
   if (extra !== undefined) {
     fixtures.writeFiles(root, extra);
@@ -158,16 +158,16 @@ test('sectionCategory is the category of the section folder of a file', categori
  * @returns {void}
  */
 function defaultCategory() {
-  const plain = generator.parseArticleSource('---\ntitle: T\n---\nx', 'f.md', 'Capabilities');
+  const plain = generator.parseArticleSource('---\npublish: true\ntitle: T\n---\nx', 'f.md', 'Capabilities');
   assert.strictEqual(plain.article.category, 'Capabilities');
-  const own = generator.parseArticleSource('---\ncategory: Batteries\ntitle: T\n---\nx', 'f.md', 'Capabilities');
+  const own = generator.parseArticleSource('---\npublish: true\ncategory: Batteries\ntitle: T\n---\nx', 'f.md', 'Capabilities');
   assert.strictEqual(own.article.category, 'Batteries');
-  const none = generator.parseArticleSource('---\ntitle: T\n---\nx', 'f.md', '');
+  const none = generator.parseArticleSource('---\npublish: true\ntitle: T\n---\nx', 'f.md', '');
   assert.strictEqual(none.article, null);
   assert.strictEqual(none.skipReason, 'missing category in frontmatter');
-  const neither = generator.parseArticleSource('---\nauthors: A\n---\nx', 'f.md', 'Capabilities');
+  const neither = generator.parseArticleSource('---\npublish: true\nauthors: A\n---\nx', 'f.md', 'Capabilities');
   assert.strictEqual(neither.skipReason, 'missing title in frontmatter');
-  const both = generator.parseArticleSource('---\nauthors: A\n---\nx', 'f.md', '');
+  const both = generator.parseArticleSource('---\npublish: true\nauthors: A\n---\nx', 'f.md', '');
   assert.strictEqual(both.skipReason, 'missing category and title in frontmatter');
 }
 test('an article without category: takes the default; a category: overrides it', defaultCategory);
@@ -197,7 +197,7 @@ test('a build takes the section folder as category and lets the frontmatter over
 function homeFolder() {
   const root = makeSite({
     'templates/index.html': '<html><h1>{{homeTitle}}</h1><p>{{homeParagraph1}}</p>{{categories}}</html>',
-    'content/home/start/README.md': '---\ntitle: Start\ntoc: false\n---\nHello.',
+    'content/home/start/README.md': '---\npublish: true\ntitle: Start\ntoc: false\n---\nHello.',
   });
   build(root);
   assert.ok(built(root, 'index.html').startsWith('<html><h1>Start</h1><p>Hello.</p>'));
@@ -210,7 +210,7 @@ test('the folder home gives the category Home, which fills the home page', homeF
  * @returns {void}
  */
 function fileWithoutSection() {
-  const root = makeSite({ 'content/loose.md': '---\ntitle: Loose\n---\nNo section.' });
+  const root = makeSite({ 'content/loose.md': '---\npublish: true\ntitle: Loose\n---\nNo section.' });
   const done = build(root);
   assert.deepStrictEqual(done.logger.warnings, ['WARNING: Skipped 1 file(s):', '  - loose.md: missing category in frontmatter']);
 }
@@ -485,14 +485,14 @@ function makeBilingualSite(extra) {
     ].join('\n'),
     'templates/texts/de.json': JSON.stringify({ capabilities: 'Fähigkeiten', imprint: 'Impressum', grid: 'Das Netz', languageName: 'Deutsch' }),
     'templates/texts/en.json': JSON.stringify({ capabilities: 'Capabilities', imprint: 'Imprint', grid: 'The Grid', languageName: 'English' }),
-    'content/energy/de-energie.md': '---\ntitle: Energie\n---\n',
-    'content/energy/en-energy.md': '---\ntitle: Energy\n---\n',
-    'content/energy/grid/de-das-netz.md': '---\ntitle: Das Netz\n---\nDE',
-    'content/energy/grid/en-the-grid.md': '---\ntitle: The Grid\n---\nEN',
-    'content/updates/de-neues.md': '---\ntitle: Neues\n---\n',
-    'content/updates/en-updates.md': '---\ntitle: Updates\n---\n',
-    'content/updates/2026/09/05/weekly/de-woche.md': '---\ntitle: Woche\n---\nDE',
-    'content/updates/2026/09/05/weekly/en-week.md': '---\ntitle: Week\n---\nEN',
+    'content/energy/de-energie.md': '---\npublish: true\ntitle: Energie\n---\n',
+    'content/energy/en-energy.md': '---\npublish: true\ntitle: Energy\n---\n',
+    'content/energy/grid/de-das-netz.md': '---\npublish: true\ntitle: Das Netz\n---\nDE',
+    'content/energy/grid/en-the-grid.md': '---\npublish: true\ntitle: The Grid\n---\nEN',
+    'content/updates/de-neues.md': '---\npublish: true\ntitle: Neues\n---\n',
+    'content/updates/en-updates.md': '---\npublish: true\ntitle: Updates\n---\n',
+    'content/updates/2026/09/05/weekly/de-woche.md': '---\npublish: true\ntitle: Woche\n---\nDE',
+    'content/updates/2026/09/05/weekly/en-week.md': '---\npublish: true\ntitle: Week\n---\nEN',
   });
   if (extra !== undefined) {
     fixtures.writeFiles(root, extra);

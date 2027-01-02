@@ -13,6 +13,7 @@ const test = require('node:test');
 
 const subject = require('../helpers/subject.js');
 const fixtures = require('../helpers/fixtures.js');
+const sister = require('../helpers/sister.js');
 
 const generator = subject.generator;
 
@@ -55,7 +56,10 @@ function articleIn(root, changes) {
       title: 'T',
       authors: '',
       image: '',
+      card: '',
       caption: '',
+      background: false,
+      copyright: '',
       lang: '',
       order: null,
       toc: true,
@@ -363,8 +367,23 @@ function socialImages() {
     width: '1200',
     height: '627',
   });
+  assert.deepStrictEqual(generator.socialImage(articleIn(root, { image: 'images/small.png', card: 'images/exact.png' }), location, settings), {
+    url: 'https://example.com/cat/slug/images/exact.png',
+    width: '1200',
+    height: '627',
+  });
+  assert.deepStrictEqual(generator.socialImage(articleIn(root, { card: 'images/big.jpg' }), location, settings), {
+    url: 'https://example.com/cat/slug/images/big.jpg',
+    width: '2048',
+    height: '1536',
+  });
   assert.deepStrictEqual(settings.logger.warnings, []);
 
+  assert.deepStrictEqual(generator.socialImage(articleIn(root, { image: 'images/big.jpg', card: 'images/small.png', title: 'S' }), location, settings), {
+    url: 'https://example.com/cat/slug/images/small.png',
+    width: '1199',
+    height: '627',
+  });
   assert.deepStrictEqual(generator.socialImage(articleIn(root, { image: 'images/small.png', title: 'S' }), location, settings), {
     url: 'https://example.com/cat/slug/images/small.png',
     width: '1199',
@@ -377,6 +396,7 @@ function socialImages() {
     height: '',
   });
   assert.deepStrictEqual(settings.logger.warnings, [
+    "WARNING: Image 'images/small.png' is too small for social media cards. Recommended: at least 1200x627px. Actual: 1199x627px. Article: S",
     "WARNING: Image 'images/small.png' is too small for social media cards. Recommended: at least 1200x627px. Actual: 1199x627px. Article: S",
     "WARNING: Image 'images/short.png' is too small for social media cards. Recommended: at least 1200x627px. Actual: 1200x626px. Article: S",
     "WARNING: Could not read dimensions for image 'images/none.jpg'. Article: N",
@@ -456,6 +476,78 @@ function minimalArticlePage() {
 test('renderArticle removes lines of empty optional fields', minimalArticlePage);
 
 /**
+ * A `card:` is the image of the link previews; the hero stays the `image:`.
+ *
+ * @returns {void}
+ */
+function cardArticlePage() {
+  const root = fixtures.tempDir();
+  fixtures.writeFiles(root, {
+    'content/cat/slug/images/h.jpg': fixtures.cameraJpeg(1),
+    'content/cat/slug/images/card.png': Buffer.concat([fixtures.PNG_SIGNATURE, fixtures.pngHeader(1200, 630)]),
+  });
+  const settings = settingsFor(root, {});
+  const templates = { index: '', article: fixtures.ARTICLE_TEMPLATE, footer: '' };
+  const page = generator.renderArticle(articleIn(root, { image: 'images/h.jpg', card: 'images/card.png' }), settings, templates);
+  assert.strictEqual(
+    page.html,
+    [
+      '<html lang="en"><head>',
+      '<link rel="stylesheet" href="../style.css">',
+      '<meta property="og:image" content="https://example.com/cat/slug/images/card.png">',
+      '<meta property="og:image:width" content="1200">',
+      '<meta property="og:image:height" content="630">',
+      '<meta name="twitter:image" content="https://example.com/cat/slug/images/card.png">',
+      '<meta property="og:url" content="https://example.com/cat/slug.html">',
+      '',
+      '',
+      '</head><body><a href="../index.html">Home</a><h1>T</h1>',
+      '',
+      '<img src="slug/images/h.jpg" alt="T" class="article-hero">',
+      '',
+      '<p>Hello</p>',
+      '</body></html>',
+    ].join('\n')
+  );
+  assert.deepStrictEqual(settings.logger.warnings, []);
+}
+test('renderArticle uses the card for link previews and the image for the page', cardArticlePage);
+
+/**
+ * A `card:` without an `image:`: the previews have the card, the page has no hero.
+ *
+ * @returns {void}
+ */
+function cardOnlyArticlePage() {
+  const root = fixtures.tempDir();
+  fixtures.writeFiles(root, {
+    'content/cat/slug/images/card.png': Buffer.concat([fixtures.PNG_SIGNATURE, fixtures.pngHeader(1200, 630)]),
+  });
+  const settings = settingsFor(root, {});
+  const templates = { index: '', article: fixtures.ARTICLE_TEMPLATE, footer: '' };
+  const page = generator.renderArticle(articleIn(root, { card: 'images/card.png' }), settings, templates);
+  assert.strictEqual(
+    page.html,
+    [
+      '<html lang="en"><head>',
+      '<link rel="stylesheet" href="../style.css">',
+      '<meta property="og:image" content="https://example.com/cat/slug/images/card.png">',
+      '<meta property="og:image:width" content="1200">',
+      '<meta property="og:image:height" content="630">',
+      '<meta name="twitter:image" content="https://example.com/cat/slug/images/card.png">',
+      '<meta property="og:url" content="https://example.com/cat/slug.html">',
+      '',
+      '',
+      '</head><body><a href="../index.html">Home</a><h1>T</h1>',
+      '',
+      '<p>Hello</p>',
+      '</body></html>',
+    ].join('\n')
+  );
+}
+test('renderArticle with only a card has preview tags and no hero', cardOnlyArticlePage);
+
+/**
  * Templates are loaded; the footer is optional.
  *
  * @returns {void}
@@ -482,6 +574,8 @@ function reportingCollection() {
     {
       articles: [],
       drafts: [path.join('/site', 'content', 'a', 'd.md'), path.join('/site', 'content', 'b', 'e.md')],
+      unmarked: [],
+      conflicts: [],
       skipped: [{ file: path.join('/site', 'content', 'c', 'x.md'), reason: 'why' }],
     },
     settings
@@ -489,7 +583,7 @@ function reportingCollection() {
   assert.deepStrictEqual(settings.logger.logs, ['Skipped 2 draft(s):', '  - ' + path.join('a', 'd.md'), '  - ' + path.join('b', 'e.md')]);
   assert.deepStrictEqual(settings.logger.warnings, ['WARNING: Skipped 1 file(s):', '  - ' + path.join('c', 'x.md') + ': why']);
   const quiet = settingsFor('/site', {});
-  generator.reportCollection({ articles: [], drafts: [], skipped: [] }, quiet);
+  generator.reportCollection({ articles: [], drafts: [], unmarked: [], conflicts: [], skipped: [] }, quiet);
   assert.deepStrictEqual(quiet.logger.logs, []);
   assert.deepStrictEqual(quiet.logger.warnings, []);
 }
@@ -646,7 +740,7 @@ test('generateSite creates a missing content directory', createsContentDirectory
  */
 function nothingToPublish() {
   const root = fixtures.makeSite();
-  fs.rmSync(path.join(root, 'content'), { recursive: true });
+  sister.removeByList(path.join(root, 'content'));
   fixtures.writeFiles(root, { 'content/a/b/b.md': 'no frontmatter', 'public/keep.txt': 'keep' });
   const logger = fixtures.recordingLogger();
   assert.strictEqual(generator.generateSite({ rootDir: root, logger: logger }), null);
@@ -662,6 +756,7 @@ test('generateSite builds nothing when no article can be published', nothingToPu
  */
 function refusesToBuild() {
   const root = fixtures.makeSite();
+  const real = fs.realpathSync(root);
   const logger = fixtures.recordingLogger();
   assert.throws(
     /**
@@ -672,7 +767,7 @@ function refusesToBuild() {
     function buildIntoRoot() {
       generator.generateSite({ rootDir: root, buildDir: root, logger: logger });
     },
-    { message: 'Refusing to use ' + root + ' as build directory: deleting it would delete ' + root + '.' }
+    { message: 'Refusing to use ' + real + ' as build directory: deleting it would delete ' + real + '.' }
   );
   assert.throws(
     /**
@@ -694,7 +789,7 @@ function refusesToBuild() {
     function buildIntoTemplates() {
       generator.generateSite({ rootDir: root, buildDir: path.join(root, 'templates'), logger: logger });
     },
-    { message: 'Refusing to use ' + path.join(root, 'templates') + ' as build directory: deleting it would delete ' + path.join(root, 'templates') + '.' }
+    { message: 'Refusing to use ' + path.join(real, 'templates') + ' as build directory: deleting it would delete ' + path.join(real, 'templates') + '.' }
   );
   assert.throws(
     /**
@@ -705,7 +800,7 @@ function refusesToBuild() {
     function buildIntoContent() {
       generator.generateSite({ rootDir: root, buildDir: path.join(root, 'content'), logger: logger });
     },
-    { message: 'Refusing to use ' + path.join(root, 'content') + ' as build directory: deleting it would delete ' + path.join(root, 'content') + '.' }
+    { message: 'Refusing to use ' + path.join(real, 'content') + ' as build directory: deleting it would delete ' + path.join(real, 'content') + '.' }
   );
   const work = path.join(root, 'work');
   fs.mkdirSync(work);
@@ -724,6 +819,28 @@ function refusesToBuild() {
          */
         function build() {
           return generator.generateSite({ rootDir: root, buildDir: work, logger: logger });
+        }
+      );
+    },
+    { message: 'Refusing to use ' + fs.realpathSync(work) + ' as build directory: deleting it would delete ' + fs.realpathSync(work) + '.' }
+  );
+  const link = path.join(root, 'link-to-work');
+  fs.symlinkSync(work, link);
+  assert.throws(
+    /**
+     * Build into the working directory, named by a symbolic link to it.
+     *
+     * @returns {void}
+     */
+    function buildIntoWorkingDirectoryByLink() {
+      inDirectory(work,
+        /**
+         * Build the site.
+         *
+         * @returns {*} What generateSite returns.
+         */
+        function build() {
+          return generator.generateSite({ rootDir: root, buildDir: link, logger: logger });
         }
       );
     },

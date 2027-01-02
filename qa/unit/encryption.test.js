@@ -17,6 +17,7 @@ const vm = require('node:vm');
 
 const subject = require('../helpers/subject.js');
 const fixtures = require('../helpers/fixtures.js');
+const sister = require('../helpers/sister.js');
 
 const generator = subject.generator;
 
@@ -263,7 +264,7 @@ function refusesInvalidSettings() {
     ['\n# comment\nEncrypted: true', 'generator.yaml, line 3: unknown setting "Encrypted".'],
     ['index.html: public', 'generator.yaml, line 1: unknown setting "index.html".'],
     ['encrypted:true', 'generator.yaml, line 1' + notUnderstood],
-    ['---\nencrypted: true', 'generator.yaml, line 1' + notUnderstood],
+    ['---\npublish: true\nencrypted: true', 'generator.yaml, line 1' + notUnderstood],
     ['just some text', 'generator.yaml, line 1' + notUnderstood],
     ['encrypted: true\n- name: A\n  mail: a@b.c', 'generator.yaml, line 2' + notUnderstood],
     ['- name: A\n  mail: a@b.c', 'generator.yaml, line 1' + notUnderstood],
@@ -1009,7 +1010,7 @@ test('the command line prints the refusal once, between empty lines', secretWith
  */
 function nothingToEncrypt() {
   const root = makeEncryptedSite();
-  fs.rmSync(path.join(root, 'content'), { recursive: true });
+  sister.removeByList(path.join(root, 'content'));
   fixtures.writeFiles(root, { 'content/a/b/b.md': 'no frontmatter', 'public/keep.txt': 'keep' });
   const logger = fixtures.recordingLogger();
   assert.strictEqual(generator.generateSite({ rootDir: root, logger: logger, environment: { GENERATOR_SECRET: SECRET } }), null);
@@ -1017,7 +1018,7 @@ function nothingToEncrypt() {
   assert.deepStrictEqual(logger.logs, ['No publishable .md files found in ' + path.join(root, 'content') + '/']);
 
   const fresh = makeEncryptedSite();
-  fs.rmSync(path.join(fresh, 'content'), { recursive: true });
+  sister.removeByList(path.join(fresh, 'content'));
   const freshLogger = fixtures.recordingLogger();
   assert.strictEqual(generator.generateSite({ rootDir: fresh, logger: freshLogger, environment: { GENERATOR_SECRET: SECRET } }), null);
   assert.deepStrictEqual(freshLogger.logs, ['Created ' + path.join(fresh, 'content') + '/ — add your .md files here.']);

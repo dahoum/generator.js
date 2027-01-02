@@ -99,16 +99,16 @@ function makeBilingualSite() {
     'templates/fonts/font.woff2': 'font-bytes',
     'templates/texts/de.json': JSON.stringify({ invitation: 'Nur auf Einladung', privacy: 'Datenschutz', languageName: 'Deutsch' }),
     'templates/texts/en.json': JSON.stringify({ invitation: 'By invitation only', privacy: 'Privacy', languageName: 'English' }),
-    'content/energy/de-energie.md': '---\ntitle: Energie\n---\n',
-    'content/energy/en-energy.md': '---\ntitle: Energy\n---\n',
-    'content/energy/grid/de-das-netz.md': '---\ntitle: Das Netz\nimage: images/p.jpg\n---\nSiehe [PDF](pdfs/a.pdf).',
-    'content/energy/grid/en-the-grid.md': '---\ntitle: The Grid\nimage: images/p.jpg\n---\nSee [PDF](pdfs/a.pdf).\n![Kunde X](images/p.jpg)',
+    'content/energy/de-energie.md': '---\npublish: true\ntitle: Energie\n---\n',
+    'content/energy/en-energy.md': '---\npublish: true\ntitle: Energy\n---\n',
+    'content/energy/grid/de-das-netz.md': '---\npublish: true\ntitle: Das Netz\nimage: images/p.jpg\n---\nSiehe [PDF](pdfs/a.pdf).',
+    'content/energy/grid/en-the-grid.md': '---\npublish: true\ntitle: The Grid\nimage: images/p.jpg\n---\nSee [PDF](pdfs/a.pdf).\n![Kunde X](images/p.jpg)',
     'content/energy/grid/images/p.jpg': fixtures.cameraJpeg(6),
     'content/energy/grid/pdfs/a.pdf': '%PDF a',
-    'content/legal/de-recht.md': '---\ntitle: Recht\n---\n',
-    'content/legal/en-legal.md': '---\ntitle: Legal\n---\n',
-    'content/legal/privacy/de-datenschutz.md': '---\ntitle: Datenschutz\ntoc: false\n---\nDE',
-    'content/legal/privacy/en-privacy.md': '---\ntitle: Privacy\ntoc: false\n---\nEN',
+    'content/legal/de-recht.md': '---\npublish: true\ntitle: Recht\n---\n',
+    'content/legal/en-legal.md': '---\npublish: true\ntitle: Legal\n---\n',
+    'content/legal/privacy/de-datenschutz.md': '---\npublish: true\ntitle: Datenschutz\ntoc: false\n---\nDE',
+    'content/legal/privacy/en-privacy.md': '---\npublish: true\ntitle: Privacy\ntoc: false\n---\nEN',
   });
   return root;
 }
@@ -466,10 +466,10 @@ function makeDatedTechnologySite() {
   fixtures.writeFiles(root, {
     'templates/article.html': template.replace('{{content}}', '<time datetime="{{dateIso}}">{{date}}</time>\n{{content}}\n<ul>{{dated:updates}}</ul>'),
     'content/updates/2026/12/06/weekly-update/README.md':
-      '---\ncategory: Updates\ntitle: Weekly Update\nupdated: 2026-12-08\n---\n![A photo](images/photo.png)\n[The report](pdfs/report.pdf)\n',
+      '---\npublish: true\ncategory: Updates\ntitle: Weekly Update\nupdated: 2026-12-08\n---\n![A photo](images/photo.png)\n[The report](pdfs/report.pdf)\n',
     'content/updates/2026/12/06/weekly-update/images/photo.png': fixtures.metadataPng(),
     'content/updates/2026/12/06/weekly-update/pdfs/report.pdf': '%PDF-1.4 weekly',
-    'content/updates/2026/11/04/weekly-update/README.md': '---\ncategory: Updates\ntitle: Older Update\n---\nBefore.\n',
+    'content/updates/2026/11/04/weekly-update/README.md': '---\npublish: true\ncategory: Updates\ntitle: Older Update\n---\nBefore.\n',
   });
   return root;
 }
@@ -504,10 +504,10 @@ function makeDatedBilingualSite() {
   const template = fs.readFileSync(path.join(root, 'templates', 'article.html'), 'utf8');
   fixtures.writeFiles(root, {
     'templates/article.html': template.replace('{{content}}', '{{content}}<time datetime="{{dateIso}}">{{date}}</time><ul>{{dated:news}}</ul>'),
-    'content/news/de-neuigkeiten.md': '---\ntitle: Neuigkeiten\n---\n',
-    'content/news/en-news.md': '---\ntitle: News\n---\n',
-    'content/news/2026/12/06/weekly/de-woche.md': '---\ntitle: Woche\nimage: images/p.jpg\n---\nDiese Woche. [PDF](pdfs/a.pdf)',
-    'content/news/2026/12/06/weekly/en-week.md': '---\ntitle: Week\nimage: images/p.jpg\n---\nThis week. [PDF](pdfs/a.pdf)',
+    'content/news/de-neuigkeiten.md': '---\npublish: true\ntitle: Neuigkeiten\n---\n',
+    'content/news/en-news.md': '---\npublish: true\ntitle: News\n---\n',
+    'content/news/2026/12/06/weekly/de-woche.md': '---\npublish: true\ntitle: Woche\nimage: images/p.jpg\n---\nDiese Woche. [PDF](pdfs/a.pdf)',
+    'content/news/2026/12/06/weekly/en-week.md': '---\npublish: true\ntitle: Week\nimage: images/p.jpg\n---\nThis week. [PDF](pdfs/a.pdf)',
     'content/news/2026/12/06/weekly/images/p.jpg': fixtures.cameraJpeg(6),
     'content/news/2026/12/06/weekly/pdfs/a.pdf': '%PDF week',
   });
